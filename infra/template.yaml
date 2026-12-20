@@ -1,0 +1,191 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  NEXUS v2.0 - AI-Powered Urban Infrastructure Resilience Simulator
+  Small, least-privilege initial AWS deployment: S3 raw/curated lake, API Gateway + Lambda (FastAPI),
+  Ingestion Lambda, Secrets Manager, CloudWatch Logs & Alarms, and optional disabled EventBridge schedule.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  AdminApiKey:
+    Type: String
+    NoEcho: true
+    Description: Administrative API key for /api/admin/* endpoints (override via Secrets Manager in prod)
+  EnableScheduledIngestion:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+    Description: Keep DISABLED until source terms, rate limits, and refresh cadence are reviewed (PRD Appendix B).
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 30
+    MemorySize: 512
+    Tracing: Active
+
+Resources:
+  # 1. Encrypted S3 Data Lake (raw, processed, curated prefixes)
+  NexusDataLakeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "nexus-datalake-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+
+  # 2. Secrets Manager placeholder for external authorized dataset API keys
+  ExternalSourceCredentialsSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "nexus/${EnvironmentName}/external-source-credentials"
+      Description: Placeholder secret for authorized external infrastructure registry APIs (e.g., HFR, CEA).
+      SecretString: '{"note":"Populate authorized provider credentials here; never store in source code."}'
+
+  # 3. CloudWatch Log Groups
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nexus-api-${EnvironmentName}"
+      RetentionInDays: 30
+
+  IngestionFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nexus-ingestion-${EnvironmentName}"
+      RetentionInDays: 30
+
+  # 4. API Gateway + Lambda running FastAPI via Mangum
+  NexusApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "nexus-api-${EnvironmentName}"
+      CodeUri: ../backend/
+      Handler: nexus.api.lambda_handler.api_handler
+      Environment:
+        Variables:
+          NEXUS_ENV: !Ref EnvironmentName
+          NEXUS_ADMIN_API_KEY: !Ref AdminApiKey
+          NEXUS_RAW_STORE_BACKEND: s3
+          NEXUS_S3_BUCKET: !Ref NexusDataLakeBucket
+          NEXUS_SQLITE_PATH: /tmp/nexus.db
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref NexusDataLakeBucket
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref ExternalSourceCredentialsSecret
+      Events:
+        HttpApiProxy:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+
+  # 5. Scheduled / On-Demand Ingestion Lambda
+  NexusIngestionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "nexus-ingestion-${EnvironmentName}"
+      CodeUri: ../backend/
+      Handler: nexus.api.lambda_handler.scheduled_ingestion_handler
+      Timeout: 60
+      Environment:
+        Variables:
+          NEXUS_ENV: !Ref EnvironmentName
+          NEXUS_RAW_STORE_BACKEND: s3
+          NEXUS_S3_BUCKET: !Ref NexusDataLakeBucket
+          NEXUS_SQLITE_PATH: /tmp/nexus.db
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref NexusDataLakeBucket
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref ExternalSourceCredentialsSecret
+
+  # 6. EventBridge Scheduler (DISABLED by default per Appendix B)
+  IngestionSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeIngestionLambda
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt NexusIngestionFunction.Arn
+
+  OsmIngestionSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub "nexus-osm-daily-${EnvironmentName}"
+      State: !Ref EnableScheduledIngestion
+      ScheduleExpression: rate(1 day)
+      FlexibleTimeWindow:
+        Mode: FLEXIBLE
+        MaximumWindowInMinutes: 30
+      Target:
+        Arn: !GetAtt NexusIngestionFunction.Arn
+        RoleArn: !GetAtt IngestionSchedulerRole.Arn
+        Input: '{"connector_id":"osm_overpass","use_offline_fallback":false}'
+
+  # 7. CloudWatch Alarm for Ingestion Failures
+  IngestionErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "nexus-ingestion-errors-${EnvironmentName}"
+      AlarmDescription: Alerts when NEXUS ingestion Lambda encounters invocation errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref NexusIngestionFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  # 8. Frontend Static Hosting Bucket (S3 + CloudFront)
+  NexusFrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "nexus-frontend-${EnvironmentName}-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway HTTP API endpoint URL
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  DataLakeBucketName:
+    Description: Encrypted S3 raw/processed/curated data lake bucket
+    Value: !Ref NexusDataLakeBucket
+  FrontendBucketName:
+    Description: S3 bucket for built React frontend assets (pair with CloudFront or Amplify Hosting)
+    Value: !Ref NexusFrontendBucket

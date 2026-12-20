@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Local data & secrets
+.env
+backend/data/
+*.db
+*.sqlite3
+
+# AWS / SAM
+.aws-sam/
+samconfig.toml
+
+# IDE
+.vscode/
+.idea/
