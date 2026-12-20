@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Html } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { type ThreeEvent, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type {
   ImpactedNodeResult,
@@ -12,6 +12,7 @@ import { getStatusVisual, nodeToWorldPos } from './cityCoords';
 
 interface InfrastructureModels3DProps {
   nodes: InfrastructureNode[];
+  worldSpread: number;
   impactMap: Map<string, ImpactedNodeResult>;
   selectedNodeId: string | null;
   failedNodeIds: string[];
@@ -24,6 +25,7 @@ interface InfrastructureModels3DProps {
 
 interface FacilityModelProps {
   node: InfrastructureNode;
+  worldSpread: number;
   effectiveBand: RiskBand | null;
   impact: ImpactedNodeResult | null;
   isSelected: boolean;
@@ -36,6 +38,7 @@ interface FacilityModelProps {
 
 const FacilityNode3D: React.FC<FacilityModelProps> = ({
   node,
+  worldSpread,
   effectiveBand,
   impact,
   isSelected,
@@ -50,7 +53,7 @@ const FacilityNode3D: React.FC<FacilityModelProps> = ({
   const beaconRef = useRef<THREE.Mesh>(null);
   const skimmerRef = useRef<THREE.Mesh>(null);
 
-  const pos = nodeToWorldPos(node);
+  const pos = nodeToWorldPos(node, worldSpread);
   const statusVis = getStatusVisual(effectiveBand, node.baseline_status);
   const catMeta = CATEGORY_META[node.category];
 
@@ -493,8 +496,78 @@ const FacilityNode3D: React.FC<FacilityModelProps> = ({
   );
 };
 
+interface InstancedNodesLayerProps {
+  items: Array<{
+    node: InfrastructureNode;
+    color: string;
+    height: number;
+  }>;
+  worldSpread: number;
+  onSelectNode: (nodeId: string) => void;
+  onToggleFailNode: (nodeId: string) => void;
+}
+
+const InstancedNodesLayer: React.FC<InstancedNodesLayerProps> = ({
+  items,
+  worldSpread,
+  onSelectNode,
+  onToggleFailNode,
+}) => {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    for (let i = 0; i < items.length; i++) {
+      const { node, color: hex, height } = items[i];
+      const [px, , pz] = nodeToWorldPos(node, worldSpread);
+      dummy.position.set(px, height * 0.5, pz);
+      dummy.scale.set(0.75, height, 0.75);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      color.set(hex);
+      mesh.setColorAt(i, color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [items, worldSpread]);
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (e.instanceId !== undefined && items[e.instanceId]) {
+      onSelectNode(items[e.instanceId].node.node_id);
+    }
+  };
+
+  const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (e.instanceId !== undefined && items[e.instanceId]) {
+      onToggleFailNode(items[e.instanceId].node.node_id);
+    }
+  };
+
+  if (items.length === 0) return null;
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[undefined, undefined, items.length]}
+      onClick={handleClick}
+      onDoubleClick={handleDoubleClick}
+    >
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial metalness={0.35} roughness={0.55} />
+    </instancedMesh>
+  );
+};
+
 export const InfrastructureModels3D: React.FC<InfrastructureModels3DProps> = ({
   nodes,
+  worldSpread,
   impactMap,
   selectedNodeId,
   failedNodeIds,
@@ -504,40 +577,122 @@ export const InfrastructureModels3D: React.FC<InfrastructureModels3DProps> = ({
   onSelectNode,
   onToggleFailNode,
 }) => {
+  const { heroNodes, instancedItems } = useMemo(() => {
+    const failedSet = new Set(failedNodeIds);
+    const computeBand = (node: InfrastructureNode): RiskBand | null => {
+      const impact = impactMap.get(node.node_id) ?? null;
+      const isFailed = failedSet.has(node.node_id);
+      if (isFailed) return 'failed';
+      if (impact && impact.risk_band !== 'unaffected') {
+        return impact.hop_distance <= activeCascadeHop ? impact.risk_band : 'unaffected';
+      }
+      return impact ? 'unaffected' : null;
+    };
+
+    // Small/medium networks: render every node as full architectural 3D geometry
+    if (nodes.length <= 180) {
+      return {
+        heroNodes: nodes.map((node) => ({
+          node,
+          impact: impactMap.get(node.node_id) ?? null,
+          isFailed: failedSet.has(node.node_id),
+          effectiveBand: computeBand(node),
+        })),
+        instancedItems: [] as Array<{
+          node: InfrastructureNode;
+          color: string;
+          height: number;
+        }>,
+      };
+    }
+
+    // Large networks (e.g. 10k nodes): render hero models for failed/selected/top critical hubs
+    // and GPU InstancedMesh for the remaining thousands at 60 FPS.
+    const scored = nodes.map((node) => {
+      const impact = impactMap.get(node.node_id) ?? null;
+      const isFailed = failedSet.has(node.node_id);
+      const isSelected = node.node_id === selectedNodeId;
+      const priority =
+        (isSelected ? 10000 : 0) +
+        (isFailed ? 5000 : 0) +
+        (impact ? impact.contributing_factors.dependency_impact : 0) +
+        (impact && impact.risk_band !== 'unaffected' ? impact.risk_score * 5 : 0) +
+        (node.category === 'electricity' ? 40 : 0) +
+        (node.criticality ?? 50);
+      return { node, impact, isFailed, priority };
+    });
+    scored.sort((a, b) => b.priority - a.priority);
+
+    const heroLimit = 96;
+    const heroSet = new Set(scored.slice(0, heroLimit).map((s) => s.node.node_id));
+    const heroes: Array<{
+      node: InfrastructureNode;
+      impact: ImpactedNodeResult | null;
+      isFailed: boolean;
+      effectiveBand: RiskBand | null;
+    }> = [];
+    const instanced: Array<{
+      node: InfrastructureNode;
+      color: string;
+      height: number;
+    }> = [];
+
+    for (const s of scored) {
+      const effectiveBand = computeBand(s.node);
+      if (heroSet.has(s.node.node_id)) {
+        heroes.push({
+          node: s.node,
+          impact: s.impact,
+          isFailed: s.isFailed,
+          effectiveBand,
+        });
+      } else {
+        const statusVis = getStatusVisual(effectiveBand, s.node.baseline_status);
+        const catMeta = CATEGORY_META[s.node.category];
+        const isImpacted = effectiveBand !== null && effectiveBand !== 'unaffected';
+        const color =
+          (highlightAffected && isImpacted) || s.isFailed ? statusVis.color : catMeta.color;
+        const height = 0.85 + ((s.node.criticality ?? 50) / 100) * 1.4;
+        instanced.push({ node: s.node, color, height });
+      }
+    }
+
+    return { heroNodes: heroes, instancedItems: instanced };
+  }, [
+    nodes,
+    impactMap,
+    selectedNodeId,
+    failedNodeIds,
+    activeCascadeHop,
+    highlightAffected,
+  ]);
+
   return (
     <group>
-      {nodes.map((node) => {
-        const impact = impactMap.get(node.node_id) ?? null;
-        const isFailed = failedNodeIds.includes(node.node_id);
+      {instancedItems.length > 0 && (
+        <InstancedNodesLayer
+          items={instancedItems}
+          worldSpread={worldSpread}
+          onSelectNode={onSelectNode}
+          onToggleFailNode={onToggleFailNode}
+        />
+      )}
 
-        // Progressive cascade reveal: only show downstream impact once cascade wave reaches node's hop_distance
-        let effectiveBand: RiskBand | null = null;
-        if (isFailed) {
-          effectiveBand = 'failed';
-        } else if (impact && impact.risk_band !== 'unaffected') {
-          effectiveBand =
-            impact.hop_distance <= activeCascadeHop
-              ? impact.risk_band
-              : 'unaffected';
-        } else if (impact) {
-          effectiveBand = 'unaffected';
-        }
-
-        return (
-          <FacilityNode3D
-            key={node.node_id}
-            node={node}
-            effectiveBand={effectiveBand}
-            impact={impact}
-            isSelected={selectedNodeId === node.node_id}
-            isFailed={isFailed}
-            highlightAffected={highlightAffected}
-            showLabels={showLabels}
-            onSelectNode={onSelectNode}
-            onToggleFailNode={onToggleFailNode}
-          />
-        );
-      })}
+      {heroNodes.map((h) => (
+        <FacilityNode3D
+          key={h.node.node_id}
+          node={h.node}
+          worldSpread={worldSpread}
+          effectiveBand={h.effectiveBand}
+          impact={h.impact}
+          isSelected={selectedNodeId === h.node.node_id}
+          isFailed={h.isFailed}
+          highlightAffected={highlightAffected}
+          showLabels={showLabels}
+          onSelectNode={onSelectNode}
+          onToggleFailNode={onToggleFailNode}
+        />
+      ))}
     </group>
   );
 };

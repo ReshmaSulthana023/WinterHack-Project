@@ -21,19 +21,19 @@ export const ConfirmResetModal: React.FC<ConfirmResetModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="reset-dialog-title"
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
     >
-      <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-5">
+      <div className="w-full max-w-md bg-[#30363e] border border-[#586370] rounded-lg shadow-2xl p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-amber-500/15 text-amber-400">
+            <div className="p-2 rounded-md bg-[#362d1b] text-[#fbbf24] border border-[#926114]">
               <AlertTriangle size={18} />
             </div>
             <div>
-              <h2 id="reset-dialog-title" className="text-sm font-bold text-slate-100">
+              <h2 id="reset-dialog-title" className="text-sm font-bold text-[#eceff4]">
                 Confirm Simulation Reset
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#cbd2d9] mt-0.5">
                 This will clear {failedCount} active failure(s), reset cascade animations,
                 and restore the baseline network state.
               </p>
@@ -42,7 +42,7 @@ export const ConfirmResetModal: React.FC<ConfirmResetModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="text-slate-400 hover:text-slate-200 cursor-pointer"
+            className="text-[#9aa5b1] hover:text-[#eceff4] cursor-pointer"
             aria-label="Close confirmation"
           >
             <X size={16} />

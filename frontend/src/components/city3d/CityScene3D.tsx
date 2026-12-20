@@ -6,6 +6,8 @@ import {
   Compass,
   Crosshair,
   Eye,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -26,6 +28,7 @@ import { CityOverlays3D } from './CityOverlays3D';
 import {
   CAMERA_PRESETS,
   type CameraPreset,
+  getWorldSpread,
   isWebGLAvailable,
   nodeToWorldPos,
 } from './cityCoords';
@@ -64,6 +67,7 @@ interface CityScene3DProps {
 interface CameraRigProps {
   preset: CameraPreset;
   presetTick: number;
+  worldSpread: number;
   focusTarget: [number, number, number] | null;
   focusTick: number;
 }
@@ -71,20 +75,42 @@ interface CameraRigProps {
 const CameraRig: React.FC<CameraRigProps> = ({
   preset,
   presetTick,
+  worldSpread,
   focusTarget,
   focusTick,
 }) => {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera } = useThree();
-  const desiredPos = useRef(new THREE.Vector3(...preset.position));
-  const desiredTarget = useRef(new THREE.Vector3(...preset.target));
+  const camScale = worldSpread <= 1.2 ? 1.0 : Math.min(4.2, Math.max(1.6, worldSpread * 0.24));
+  const desiredPos = useRef(
+    new THREE.Vector3(
+      preset.position[0] * camScale,
+      preset.position[1] * camScale,
+      preset.position[2] * camScale,
+    ),
+  );
+  const desiredTarget = useRef(
+    new THREE.Vector3(
+      preset.target[0] * camScale,
+      preset.target[1],
+      preset.target[2] * camScale,
+    ),
+  );
   const animatingCamera = useRef(false);
 
   useEffect(() => {
-    desiredPos.current.set(...preset.position);
-    desiredTarget.current.set(...preset.target);
+    desiredPos.current.set(
+      preset.position[0] * camScale,
+      preset.position[1] * camScale,
+      preset.position[2] * camScale,
+    );
+    desiredTarget.current.set(
+      preset.target[0] * camScale,
+      preset.target[1],
+      preset.target[2] * camScale,
+    );
     animatingCamera.current = true;
-  }, [preset, presetTick]);
+  }, [preset, presetTick, camScale]);
 
   useEffect(() => {
     if (!focusTarget || focusTick === 0) return;
@@ -118,8 +144,8 @@ const CameraRig: React.FC<CameraRigProps> = ({
       enableDamping
       dampingFactor={0.07}
       maxPolarAngle={Math.PI / 2.15}
-      minDistance={7}
-      maxDistance={68}
+      minDistance={4}
+      maxDistance={Math.max(68, 85 * worldSpread)}
       onStart={() => {
         animatingCamera.current = false;
       }}
@@ -158,6 +184,18 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
   const [activePreset, setActivePreset] = useState<CameraPreset>(CAMERA_PRESETS[0]);
   const [presetTick, setPresetTick] = useState(0);
   const [localFocusTick, setLocalFocusTick] = useState(0);
+  const [isFullWindow, setIsFullWindow] = useState(false);
+
+  useEffect(() => {
+    if (!isFullWindow) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullWindow(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullWindow]);
+
+  const worldSpread = useMemo(() => getWorldSpread(nodes.length), [nodes.length]);
 
   const visibleNodes = useMemo(
     () => nodes.filter((n) => visibleNodeIds.has(n.node_id)),
@@ -177,29 +215,46 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
   const selectedFocusCoords = useMemo(() => {
     if (!selectedNodeId) return null;
     const node = nodes.find((n) => n.node_id === selectedNodeId);
-    return node ? nodeToWorldPos(node) : null;
-  }, [nodes, selectedNodeId]);
+    return node ? nodeToWorldPos(node, worldSpread) : null;
+  }, [nodes, selectedNodeId, worldSpread]);
 
   const use2D = !webglSupported || force2D || view2DFallback;
 
   if (use2D) {
     return (
-      <div className="relative h-full w-full flex flex-col">
+      <div
+        className={
+          isFullWindow
+            ? 'fixed inset-0 z-[9990] h-screen w-screen bg-[#0b1117] flex flex-col'
+            : 'relative h-full w-full flex flex-col'
+        }
+      >
         <div className="flex items-center justify-between px-3 py-1.5 bg-slate-900/90 border-b border-slate-700/60 text-xs text-slate-300">
           <span>
             {!webglSupported
               ? 'WebGL unavailable in this browser — showing 2D Schematic Fallback.'
               : '2D GIS Schematic Mode'}
           </span>
-          {webglSupported && !force2D && (
+          <div className="flex items-center gap-2">
+            {webglSupported && !force2D && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setView2DFallback(false)}
+              >
+                Switch to 3D Digital Twin
+              </button>
+            )}
             <button
               type="button"
-              className="btn btn-sm"
-              onClick={() => setView2DFallback(false)}
+              className="btn btn-primary btn-sm"
+              onClick={() => setIsFullWindow((v) => !v)}
+              title={isFullWindow ? 'Exit full window (Esc)' : 'Expand map to full window'}
             >
-              Switch to 3D Digital Twin
+              {isFullWindow ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+              {isFullWindow ? 'Exit Full Window' : 'Full Window'}
             </button>
-          )}
+          </div>
         </div>
         <div className="flex-1 min-h-0">
           <InfrastructureMap
@@ -218,7 +273,13 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
   }
 
   return (
-    <div className="relative h-full w-full bg-[#050a14] overflow-hidden">
+    <div
+      className={
+        isFullWindow
+          ? 'fixed inset-0 z-[9990] h-screen w-screen bg-[#0b1117] overflow-hidden'
+          : 'relative h-full w-full bg-[#0b1117] overflow-hidden'
+      }
+    >
       {/* Top-left Incident Banner & Cascade Timeline */}
       <div className="absolute top-3 left-3 right-3 z-10 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
         <div className="flex flex-col gap-2 pointer-events-auto">
@@ -308,6 +369,15 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
             <Eye size={12} />
             2D View
           </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${isFullWindow ? 'btn-primary' : ''}`}
+            onClick={() => setIsFullWindow((v) => !v)}
+            title={isFullWindow ? 'Exit full window (Esc)' : 'Expand 3D view to full window'}
+          >
+            {isFullWindow ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            {isFullWindow ? 'Exit Full Window' : 'Full Window'}
+          </button>
         </div>
       </div>
 
@@ -315,13 +385,18 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
       <Canvas
         shadows
         dpr={[1, 1.75]}
-        camera={{ position: CAMERA_PRESETS[0].position, fov: 44, near: 0.5, far: 220 }}
+        camera={{
+          position: CAMERA_PRESETS[0].position,
+          fov: 44,
+          near: 0.5,
+          far: Math.max(220, 220 * worldSpread),
+        }}
         onPointerMissed={() => {
           onSelectNode(null);
         }}
       >
-        <color attach="background" args={['#050a14']} />
-        <fog attach="fog" args={['#050a14', 44, 108]} />
+        <color attach="background" args={['#0b1117']} />
+        <fog attach="fog" args={['#0b1117', 75 * worldSpread, 220 * worldSpread]} />
 
         <ambientLight intensity={0.62} color="#b8d4f4" />
         <hemisphereLight args={['#38bdf8', '#0f172a', 0.45]} />
@@ -338,6 +413,7 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
         <CameraRig
           preset={activePreset}
           presetTick={presetTick}
+          worldSpread={worldSpread}
           focusTarget={selectedFocusCoords}
           focusTick={cameraFocusTick + localFocusTick}
         />
@@ -351,6 +427,7 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
         <WinterWeather3D
           hazard={hazard}
           nodes={nodes}
+          worldSpread={worldSpread}
           roadAccessibility={simulation?.road_accessibility || []}
           selectedNodeId={selectedNodeId}
           showLabels={showLabels}
@@ -359,6 +436,7 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
         <CityOverlays3D
           populationAreas={populationAreas}
           nodes={visibleNodes}
+          worldSpread={worldSpread}
           impactMap={impactMap}
           activeCascadeHop={activeCascadeHop}
           showPopulation={showPopulation}
@@ -370,6 +448,7 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
           <DependencyLines3D
             nodes={nodes}
             edges={edges}
+            worldSpread={worldSpread}
             visibleNodeIds={visibleNodeIds}
             selectedNodeId={selectedNodeId}
             simulation={simulation}
@@ -381,6 +460,7 @@ export const CityScene3D: React.FC<CityScene3DProps> = ({
 
         <InfrastructureModels3D
           nodes={visibleNodes}
+          worldSpread={worldSpread}
           impactMap={impactMap}
           selectedNodeId={selectedNodeId}
           failedNodeIds={failedNodeIds}

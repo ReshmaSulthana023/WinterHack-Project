@@ -7,6 +7,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from nexus.config import Settings
+from nexus.engine.topology_builder import (
+    auto_connect_infrastructure,
+    build_dynamic_population_areas,
+    normalize_canvas_coordinates,
+)
 from nexus.ingestion.connectors import (
     ConnectorError,
     fetch_open_data_snapshot,
@@ -20,6 +25,7 @@ from nexus.models import (
     InfrastructureNode,
     IngestionRun,
     QuarantinedRecord,
+    WorkspaceLoadSummary,
 )
 from nexus.storage.raw_store import RawArtifactStore
 from nexus.storage.repository import NetworkRepository
@@ -219,3 +225,141 @@ class IngestionPipeline:
         )
         self.repo.record_ingestion_run(run)
         return run, quarantined, warnings
+
+    def load_workspace_dataset(
+        self,
+        filename: str,
+        content_bytes: bytes,
+        workspace_name: str | None = None,
+        replace_existing: bool = True,
+        auto_connect: bool = True,
+    ) -> tuple[IngestionRun, list[QuarantinedRecord], list[str], WorkspaceLoadSummary]:
+        """Validate uploaded grid dataset, optionally replace active workspace, and auto-connect topology."""
+        run_id = f"run-{uuid.uuid4().hex[:10]}"
+        started_at = datetime.now(timezone.utc).isoformat()
+        connector_id = "manual_import"
+        ext, raw_nodes, raw_edges = parse_uploaded_file(filename, content_bytes)
+        raw_path = self.raw_store.save_raw(connector_id, run_id, content_bytes, ext)
+
+        valid_nodes: list[InfrastructureNode] = []
+        quarantined: list[QuarantinedRecord] = []
+        default_source = f"Uploaded Grid ({filename})"
+
+        for item in raw_nodes:
+            if not isinstance(item, dict):
+                continue
+            node, q = validate_and_normalize_node(
+                raw=item,
+                connector_id=connector_id,
+                run_id=run_id,
+                default_source_name=default_source,
+                default_classification=DataClassification.real_source_fact,
+                default_licence="Authorized Engineering Dataset Upload",
+            )
+            if node:
+                valid_nodes.append(node)
+            if q:
+                quarantined.append(q)
+
+        if not valid_nodes:
+            self.repo.record_quarantined(quarantined)
+            failed_run = IngestionRun(
+                run_id=run_id,
+                connector_id=connector_id,
+                started_at=started_at,
+                completed_at=datetime.now(timezone.utc).isoformat(),
+                status="failed",
+                records_received=len(raw_nodes),
+                records_accepted=0,
+                records_rejected=len(quarantined),
+                error_summary="No valid infrastructure nodes found in uploaded dataset.",
+                raw_artifact_path=raw_path,
+            )
+            self.repo.record_ingestion_run(failed_run)
+            raise ValueError(
+                "No valid infrastructure records found in uploaded file. Check required columns: source_id, name, category."
+            )
+
+        valid_edges: list[DependencyEdge] = []
+        for eraw in raw_edges:
+            if isinstance(eraw, dict):
+                edge = validate_edge(eraw)
+                if edge:
+                    valid_edges.append(edge)
+
+        label = (workspace_name or "").strip() or f"{filename.rsplit('.', 1)[0]} — Digital Twin"
+        warnings: list[str] = []
+
+        if replace_existing:
+            normalized_nodes = normalize_canvas_coordinates(valid_nodes)
+            auto_edges_created = 0
+            final_edges = valid_edges
+            if auto_connect:
+                final_edges, auto_edges_created = auto_connect_infrastructure(
+                    normalized_nodes, valid_edges
+                )
+            pop_areas = build_dynamic_population_areas(normalized_nodes)
+            self.repo.replace_workspace_network(
+                workspace_name=label,
+                nodes=normalized_nodes,
+                edges=final_edges,
+                population_areas=pop_areas,
+            )
+            if auto_edges_created > 0:
+                warnings.append(
+                    f"Auto-modeled {auto_edges_created} power & cross-sector dependency link(s) from grid hierarchy and proximity."
+                )
+            nodes_count = len(normalized_nodes)
+            edges_total = len(final_edges)
+        else:
+            accepted, skipped, up_warnings = self.repo.upsert_nodes_with_precedence(
+                normalize_canvas_coordinates(valid_nodes)
+            )
+            warnings.extend(up_warnings)
+            all_nodes = self.repo.list_nodes()
+            all_edges = [*self.repo.list_edges(), *valid_edges]
+            auto_edges_created = 0
+            if auto_connect:
+                all_edges, auto_edges_created = auto_connect_infrastructure(all_nodes, all_edges)
+            if all_edges:
+                self.repo.upsert_edges(all_edges)
+            if workspace_name and workspace_name.strip():
+                self.repo.set_workspace_name(label)
+            if auto_edges_created > 0:
+                warnings.append(
+                    f"Auto-modeled {auto_edges_created} dependency link(s) connecting uploaded assets."
+                )
+            nodes_count = accepted
+            edges_total = len(self.repo.list_edges())
+
+        self.repo.record_quarantined(quarantined)
+        status = "partial" if quarantined else "success"
+        run = IngestionRun(
+            run_id=run_id,
+            connector_id=connector_id,
+            started_at=started_at,
+            completed_at=datetime.now(timezone.utc).isoformat(),
+            status=status,
+            records_received=len(raw_nodes),
+            records_accepted=len(valid_nodes),
+            records_rejected=len(quarantined),
+            error_summary=(
+                f"{len(quarantined)} record(s) quarantined due to validation errors."
+                if quarantined
+                else None
+            ),
+            raw_artifact_path=raw_path,
+            notes=f"Workspace dataset '{label}' loaded ({nodes_count} nodes, {edges_total} edges).",
+        )
+        self.repo.record_ingestion_run(run)
+
+        summary = WorkspaceLoadSummary(
+            workspace_name=self.repo.get_workspace_name(),
+            replace_existing=replace_existing,
+            auto_connected=auto_connect,
+            nodes_loaded=nodes_count,
+            edges_total=edges_total,
+            auto_edges_created=auto_edges_created,
+            quarantined_count=len(quarantined),
+        )
+        return run, quarantined, warnings, summary

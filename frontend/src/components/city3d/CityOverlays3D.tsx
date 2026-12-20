@@ -11,6 +11,7 @@ import { areaToWorldPos, nodeToWorldPos } from './cityCoords';
 interface CityOverlays3DProps {
   populationAreas: PopulationArea[];
   nodes: InfrastructureNode[];
+  worldSpread: number;
   impactMap: Map<string, ImpactedNodeResult>;
   activeCascadeHop: number;
   showPopulation: boolean;
@@ -21,6 +22,7 @@ interface CityOverlays3DProps {
 export const CityOverlays3D: React.FC<CityOverlays3DProps> = ({
   populationAreas,
   nodes,
+  worldSpread,
   impactMap,
   activeCascadeHop,
   showPopulation,
@@ -32,8 +34,8 @@ export const CityOverlays3D: React.FC<CityOverlays3DProps> = ({
       {/* Population Density Zone Overlay */}
       {showPopulation &&
         populationAreas.map((area) => {
-          const [ax, , az] = areaToWorldPos(area.x, area.y);
-          const worldRadius = area.radius * 0.056;
+          const [ax, , az] = areaToWorldPos(area.x, area.y, worldSpread);
+          const worldRadius = area.radius * 0.056 * Math.min(2.5, worldSpread);
           const height = Math.max(1.2, (area.population_value / 200000) * 4.5);
 
           return (
@@ -78,36 +80,41 @@ export const CityOverlays3D: React.FC<CityOverlays3DProps> = ({
           );
         })}
 
-      {/* Risk Heatmap Overlay */}
+      {/* Risk Heatmap Overlay (capped to top 100 hotspots for 60 FPS on large datasets) */}
       {showHeatmap &&
-        nodes.map((node) => {
-          const imp = impactMap.get(node.node_id);
-          if (!imp || imp.risk_band === 'unaffected') return null;
-          if (!imp.is_directly_failed && imp.hop_distance > activeCascadeHop) {
-            return null;
-          }
-          const [nx, , nz] = nodeToWorldPos(node);
-          const radius = 2.6 + (imp.risk_score / 100) * 4.2;
-          const color =
-            imp.is_directly_failed || imp.risk_band === 'critical'
-              ? '#ef4444'
-              : imp.risk_band === 'high'
-                ? '#fb923c'
-                : '#facc15';
+        nodes
+          .map((node) => ({ node, imp: impactMap.get(node.node_id) }))
+          .filter(
+            (entry): entry is { node: InfrastructureNode; imp: ImpactedNodeResult } =>
+              Boolean(entry.imp) &&
+              entry.imp!.risk_band !== 'unaffected' &&
+              (entry.imp!.is_directly_failed || entry.imp!.hop_distance <= activeCascadeHop),
+          )
+          .sort((a, b) => b.imp.risk_score - a.imp.risk_score)
+          .slice(0, 100)
+          .map(({ node, imp }) => {
+            const [nx, , nz] = nodeToWorldPos(node, worldSpread);
+            const radius = 2.6 + (imp.risk_score / 100) * 4.2;
+            const color =
+              imp.is_directly_failed || imp.risk_band === 'critical'
+                ? '#ef4444'
+                : imp.risk_band === 'high'
+                  ? '#fb923c'
+                  : '#facc15';
 
-          return (
-            <group key={`heat-${node.node_id}`} position={[nx, 0.035, nz]}>
-              <mesh rotation={[-Math.PI / 2, 0, 0]}>
-                <circleGeometry args={[radius, 32]} />
-                <meshBasicMaterial color={color} transparent opacity={0.14} />
-              </mesh>
-              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-                <circleGeometry args={[radius * 0.55, 32]} />
-                <meshBasicMaterial color={color} transparent opacity={0.22} />
-              </mesh>
-            </group>
-          );
-        })}
+            return (
+              <group key={`heat-${node.node_id}`} position={[nx, 0.035, nz]}>
+                <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                  <circleGeometry args={[radius, 32]} />
+                  <meshBasicMaterial color={color} transparent opacity={0.14} />
+                </mesh>
+                <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
+                  <circleGeometry args={[radius * 0.55, 32]} />
+                  <meshBasicMaterial color={color} transparent opacity={0.22} />
+                </mesh>
+              </group>
+            );
+          })}
     </group>
   );
 };

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import uuid
 from datetime import datetime, timezone
@@ -24,21 +25,94 @@ CATEGORY_ALIASES: dict[str, InfrastructureCategory] = {
     "power": InfrastructureCategory.electricity,
     "substation": InfrastructureCategory.electricity,
     "grid": InfrastructureCategory.electricity,
+    "transformer": InfrastructureCategory.electricity,
+    "microgrid": InfrastructureCategory.electricity,
+    "feeder": InfrastructureCategory.electricity,
+    "solar": InfrastructureCategory.electricity,
+    "generation": InfrastructureCategory.electricity,
+    "power_plant": InfrastructureCategory.electricity,
+    "switching_station": InfrastructureCategory.electricity,
     "healthcare": InfrastructureCategory.healthcare,
     "health": InfrastructureCategory.healthcare,
     "hospital": InfrastructureCategory.healthcare,
     "clinic": InfrastructureCategory.healthcare,
+    "medical": InfrastructureCategory.healthcare,
+    "emergency_services": InfrastructureCategory.healthcare,
+    "emergency": InfrastructureCategory.healthcare,
+    "fire": InfrastructureCategory.healthcare,
+    "fire_station": InfrastructureCategory.healthcare,
+    "police": InfrastructureCategory.healthcare,
+    "police_station": InfrastructureCategory.healthcare,
+    "shelter": InfrastructureCategory.healthcare,
+    "rescue": InfrastructureCategory.healthcare,
+    "ambulance": InfrastructureCategory.healthcare,
     "telecom": InfrastructureCategory.telecom,
     "telecommunications": InfrastructureCategory.telecom,
     "communication": InfrastructureCategory.telecom,
     "tower": InfrastructureCategory.telecom,
+    "fiber": InfrastructureCategory.telecom,
+    "5g": InfrastructureCategory.telecom,
+    "exchange": InfrastructureCategory.telecom,
+    "datacenter": InfrastructureCategory.telecom,
     "water": InfrastructureCategory.water,
     "water_supply": InfrastructureCategory.water,
+    "water_treatment": InfrastructureCategory.water,
     "wastewater": InfrastructureCategory.water,
+    "sewage": InfrastructureCategory.water,
+    "pumping": InfrastructureCategory.water,
+    "pump_station": InfrastructureCategory.water,
+    "reservoir": InfrastructureCategory.water,
     "transport": InfrastructureCategory.transport,
     "transportation": InfrastructureCategory.transport,
     "transit": InfrastructureCategory.transport,
     "rail": InfrastructureCategory.transport,
+    "roads": InfrastructureCategory.transport,
+    "road": InfrastructureCategory.transport,
+    "highway": InfrastructureCategory.transport,
+    "bridge": InfrastructureCategory.transport,
+    "street": InfrastructureCategory.transport,
+    "traffic": InfrastructureCategory.transport,
+    "depot": InfrastructureCategory.transport,
+    "bus": InfrastructureCategory.transport,
+}
+
+CLASSIFICATION_ALIASES: dict[str, DataClassification] = {
+    "real_source_fact": DataClassification.real_source_fact,
+    "real_source": DataClassification.real_source_fact,
+    "real": DataClassification.real_source_fact,
+    "fact": DataClassification.real_source_fact,
+    "open_data": DataClassification.real_source_fact,
+    "verified_relationship": DataClassification.verified_relationship,
+    "verified": DataClassification.verified_relationship,
+    "authoritative": DataClassification.verified_relationship,
+    "official": DataClassification.verified_relationship,
+    "modeled_assumption": DataClassification.modeled_assumption,
+    "modeled": DataClassification.modeled_assumption,
+    "modelled": DataClassification.modeled_assumption,
+    "inferred": DataClassification.modeled_assumption,
+    "estimated": DataClassification.modeled_assumption,
+    "synthetic_value": DataClassification.synthetic_value,
+    "synthetic_simulated": DataClassification.synthetic_value,
+    "synthetic": DataClassification.synthetic_value,
+    "simulated": DataClassification.synthetic_value,
+    "synth": DataClassification.synthetic_value,
+}
+
+BACKUP_ALIASES: dict[str, BackupAvailability] = {
+    "full": BackupAvailability.full,
+    "yes": BackupAvailability.full,
+    "true": BackupAvailability.full,
+    "complete": BackupAvailability.full,
+    "partial": BackupAvailability.partial,
+    "limited": BackupAvailability.partial,
+    "hybrid": BackupAvailability.partial,
+    "none": BackupAvailability.none,
+    "no": BackupAvailability.none,
+    "false": BackupAvailability.none,
+    "0": BackupAvailability.none,
+    "unknown": BackupAvailability.unknown,
+    "na": BackupAvailability.unknown,
+    "n/a": BackupAvailability.unknown,
 }
 
 
@@ -118,20 +192,29 @@ def validate_and_normalize_node(
 
     # Optional classification override if explicitly provided & valid
     cls = default_classification
-    if raw.get("data_classification"):
-        try:
-            cls = DataClassification(str(raw["data_classification"]).strip().lower())
-        except ValueError:
-            reasons.append(f"Invalid data_classification '{raw.get('data_classification')}'")
+    if raw.get("data_classification") is not None and str(raw.get("data_classification")).strip() != "":
+        raw_cls = str(raw["data_classification"]).strip().lower()
+        mapped_cls = CLASSIFICATION_ALIASES.get(raw_cls)
+        if mapped_cls is not None:
+            cls = mapped_cls
+        else:
+            try:
+                cls = DataClassification(raw_cls)
+            except ValueError:
+                reasons.append(f"Invalid data_classification '{raw.get('data_classification')}'")
 
     # Optional backup
     backup = BackupAvailability.unknown
-    if raw.get("backup_availability"):
+    if raw.get("backup_availability") is not None and str(raw.get("backup_availability")).strip() != "":
         bval = str(raw["backup_availability"]).strip().lower()
-        try:
-            backup = BackupAvailability(bval)
-        except ValueError:
-            reasons.append(f"Invalid backup_availability '{raw.get('backup_availability')}'")
+        mapped_backup = BACKUP_ALIASES.get(bval)
+        if mapped_backup is not None:
+            backup = mapped_backup
+        else:
+            try:
+                backup = BackupAvailability(bval)
+            except ValueError:
+                reasons.append(f"Invalid backup_availability '{raw.get('backup_availability')}'")
 
     if reasons:
         return None, QuarantinedRecord(
@@ -147,7 +230,12 @@ def validate_and_normalize_node(
     assert category is not None
     source_name = str(raw.get("source_name") or default_source_name).strip()
     safe_source_slug = "".join(ch if ch.isalnum() else "-" for ch in source_id.lower()).strip("-")
-    node_id = str(raw.get("node_id") or f"ing-{category.value[:4]}-{safe_source_slug[:28]}")
+    if len(safe_source_slug) > 28:
+        digest = hashlib.sha1(source_id.encode("utf-8")).hexdigest()[:6]
+        safe_slug_id = f"{safe_source_slug[:21]}-{digest}"
+    else:
+        safe_slug_id = safe_source_slug or hashlib.sha1(raw_name.encode("utf-8")).hexdigest()[:10]
+    node_id = str(raw.get("node_id") or f"ing-{category.value[:4]}-{safe_slug_id}")
 
     confidence = _to_float(raw.get("confidence"))
     if confidence is None or confidence < 0.0 or confidence > 1.0:
@@ -233,39 +321,54 @@ def suggest_proximity_candidates(
         and n.latitude is not None
         and n.longitude is not None
     ]
-    suggestions: list[CandidateEdgeSuggestion] = []
 
+    cell_deg = max(0.01, max_distance_km / 111.0)
+    geo_buckets: dict[tuple[int, int], list[InfrastructureNode]] = {}
+    for tgt in nodes:
+        if tgt.latitude is None or tgt.longitude is None:
+            continue
+        bx = int(math.floor(tgt.latitude / cell_deg))
+        by = int(math.floor(tgt.longitude / cell_deg))
+        geo_buckets.setdefault((bx, by), []).append(tgt)
+
+    suggestions: list[CandidateEdgeSuggestion] = []
     for prov in providers:
-        for tgt in nodes:
-            if prov.node_id == tgt.node_id:
-                continue
-            if tgt.latitude is None or tgt.longitude is None:
-                continue
-            if (prov.node_id, tgt.node_id) in existing_pairs:
-                continue
-            if prov.category == tgt.category:
-                continue
-            dist = haversine_km(
-                prov.latitude or 0.0,
-                prov.longitude or 0.0,
-                tgt.latitude,
-                tgt.longitude,
-            )
-            if dist <= max_distance_km:
-                dep_type = {
-                    InfrastructureCategory.electricity: "candidate_power_supply",
-                    InfrastructureCategory.water: "candidate_water_supply",
-                    InfrastructureCategory.telecom: "candidate_telecom_link",
-                }.get(prov.category, "candidate_dependency")
-                suggestions.append(
-                    CandidateEdgeSuggestion(
-                        source_node_id=prov.node_id,
-                        source_name=prov.name,
-                        target_node_id=tgt.node_id,
-                        target_name=tgt.name,
-                        distance_km=round(dist, 2),
-                        suggested_dependency_type=dep_type,
+        plat = float(prov.latitude or 0.0)
+        plon = float(prov.longitude or 0.0)
+        bx = int(math.floor(plat / cell_deg))
+        by = int(math.floor(plon / cell_deg))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for tgt in geo_buckets.get((bx + dx, by + dy), ()):
+                    if prov.node_id == tgt.node_id or prov.category == tgt.category:
+                        continue
+                    if (prov.node_id, tgt.node_id) in existing_pairs:
+                        continue
+                    dist = haversine_km(
+                        plat,
+                        plon,
+                        float(tgt.latitude or 0.0),
+                        float(tgt.longitude or 0.0),
                     )
-                )
+                    if dist <= max_distance_km:
+                        dep_type = {
+                            InfrastructureCategory.electricity: "candidate_power_supply",
+                            InfrastructureCategory.water: "candidate_water_supply",
+                            InfrastructureCategory.telecom: "candidate_telecom_link",
+                        }.get(prov.category, "candidate_dependency")
+                        suggestions.append(
+                            CandidateEdgeSuggestion(
+                                source_node_id=prov.node_id,
+                                source_name=prov.name,
+                                target_node_id=tgt.node_id,
+                                target_name=tgt.name,
+                                distance_km=round(dist, 2),
+                                suggested_dependency_type=dep_type,
+                            )
+                        )
+                        if len(suggestions) >= 60:
+                            suggestions.sort(key=lambda s: s.distance_km)
+                            return suggestions[:15]
+
     suggestions.sort(key=lambda s: s.distance_km)
     return suggestions[:15]

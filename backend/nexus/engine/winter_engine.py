@@ -146,11 +146,58 @@ def calculate_hazard_exposure(
     )
 
 
+def _build_dynamic_roads(nodes: list[InfrastructureNode]) -> list[RoadSegment]:
+    if not nodes:
+        return []
+    node_ids = {n.node_id for n in nodes}
+    # Use classic Northstar corridors when baseline nodes are present
+    if {"hlth-city-general", "elec-substation-a"}.issubset(node_ids):
+        return get_synthetic_roads()
+
+    # Otherwise generate up to 3 modeled winter access corridors across the uploaded grid
+    ordered = sorted(nodes, key=lambda n: (n.x or 500.0, n.y or 325.0))
+    if len(ordered) < 2:
+        return []
+    roads: list[RoadSegment] = []
+    chunk_size = max(2, (len(ordered) + 2) // 3)
+    corridor_names = [
+        "Primary Substation Access Corridor",
+        "Critical Load & Medical Route",
+        "Regional Feeder Service Road",
+    ]
+    for idx in range(0, min(3, (len(ordered) + chunk_size - 1) // chunk_size)):
+        subset = ordered[idx * chunk_size : (idx + 1) * chunk_size + 1]
+        if len(subset) < 2:
+            continue
+        # Sample up to 6 representative nodes along the corridor so large datasets stay clean in 3D
+        if len(subset) > 6:
+            step = max(1, (len(subset) - 1) // 5)
+            sampled = subset[::step]
+            if sampled[-1].node_id != subset[-1].node_id:
+                sampled.append(subset[-1])
+            subset = sampled[:6]
+        start, end = subset[0], subset[-1]
+        roads.append(
+            RoadSegment(
+                road_id=f"road-custom-{idx + 1}",
+                name=corridor_names[idx % len(corridor_names)],
+                baseline_passability=96.0 - idx * 4.0,
+                node_ids=[n.node_id for n in subset],
+                latitude_start=float(start.latitude or 0.0),
+                longitude_start=float(start.longitude or 0.0),
+                latitude_end=float(end.latitude or 0.0),
+                longitude_end=float(end.longitude or 0.0),
+            )
+        )
+    return roads
+
+
 def calculate_road_accessibility(
     hazard: WinterHazardInputs,
     cleared_road_ids: set[str] | None = None,
+    nodes: list[InfrastructureNode] | None = None,
 ) -> tuple[list[RoadAccessibilityResult], list[FacilityAccessibilityResult]]:
-    roads = get_synthetic_roads()
+    roads = _build_dynamic_roads(nodes) if nodes is not None else get_synthetic_roads()
     cleared = cleared_road_ids or set()
     road_results: list[RoadAccessibilityResult] = []
     facility_min: dict[str, list[tuple[str, float]]] = {}

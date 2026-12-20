@@ -446,3 +446,27 @@ class LiveWeatherResponse(BaseModel):
     observed_at: str
     hazard: WinterHazardInputs
     raw_metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=3)
+    password: str = Field(..., min_length=4)
+
+
+class LoginResponse(BaseModel):
+    authenticated: bool
+    email: str
+    display_name: str
+    role: str
+    admin_api_key: str
+    message: str
+
+
+class WorkspaceLoadSummary(BaseModel):
+    workspace_name: str
+    replace_existing: bool
+    auto_connected: bool
+    nodes_loaded: int
+    edges_total: int
+    auto_edges_created: int
+    quarantined_count: int

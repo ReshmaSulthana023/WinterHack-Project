@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { nexusApi } from './api/client';
 import { CityScene3D } from './components/city3d/CityScene3D';
-import { ComparisonPanel } from './components/ComparisonPanel';
+import { ComparisonPanel, type MultiScenarioResult } from './components/ComparisonPanel';
 import { ConfirmResetModal } from './components/ConfirmResetModal';
 import { CopilotCard } from './components/CopilotCard';
 import { DataAdminPanel } from './components/DataAdminPanel';
+import { DatasetOnboardingPage } from './components/DatasetOnboardingPage';
 import { InfrastructureOverview } from './components/InfrastructureOverview';
+import { IntroPage } from './components/IntroPage';
 import { LeftControlPanel } from './components/LeftControlPanel';
+import { LoginPage } from './components/LoginPage';
 import { NodeDetailPanel } from './components/NodeDetailPanel';
 import { RiskAnalysisDashboard } from './components/RiskAnalysisDashboard';
 import { SafetyBanner } from './components/SafetyBanner';
 import { SettingsModal } from './components/SettingsModal';
 import { SimulationPanel } from './components/SimulationPanel';
 import { type NavSection, TopNavBar } from './components/TopNavBar';
+import {
+  type DatasetScenarioCandidate,
+  pickPrimaryAndSecondaryNodes,
+} from './utils/datasetScenarios';
 import type {
-  CompareResponse,
+  AuthSession,
   CopilotResponse,
   DataSourcesResponse,
   InfrastructureCategory,
@@ -26,7 +33,23 @@ import type {
   SimulationAssumptions,
   WeatherCityOption,
   WinterHazardInputs,
+  WorkspaceLoadResponse,
 } from './types/nexus';
+
+type AppStage = 'login' | 'intro' | 'upload' | 'workspace';
+
+const AUTH_STORAGE_KEY = 'nexus_auth_session';
+
+function loadSavedSession(): AuthSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession;
+    return parsed?.authenticated ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 const DEFAULT_ASSUMPTIONS: SimulationAssumptions = {
   weight_dependency: 0.35,
@@ -55,6 +78,12 @@ const ALL_CATEGORIES: InfrastructureCategory[] = [
 ];
 
 export function App() {
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() =>
+    loadSavedSession(),
+  );
+  const [appStage, setAppStage] = useState<AppStage>(() =>
+    loadSavedSession() ? 'intro' : 'login',
+  );
   const [activeSection, setActiveSection] = useState<NavSection>('city3d');
   const [selectedCity, setSelectedCity] = useState('metro-district');
   const [network, setNetwork] = useState<NetworkResponse | null>(null);
@@ -64,7 +93,7 @@ export function App() {
   const [assumptions, setAssumptions] = useState<SimulationAssumptions>(DEFAULT_ASSUMPTIONS);
   const [hazard, setHazard] = useState<WinterHazardInputs>(DEFAULT_HAZARD);
   const [simulation, setSimulation] = useState<SimulateResponse | null>(null);
-  const [comparison, setComparison] = useState<CompareResponse | null>(null);
+  const [comparison, setComparison] = useState<MultiScenarioResult[] | null>(null);
   const [dataSources, setDataSources] = useState<DataSourcesResponse | null>(null);
   const [activeMitigations, setActiveMitigations] = useState<MitigationAction[]>([]);
   const [copilotResponse, setCopilotResponse] = useState<CopilotResponse | null>(null);
@@ -95,6 +124,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   const loadNetwork = useCallback(async () => {
     try {
@@ -205,8 +235,8 @@ export function App() {
       );
       const next = exists
         ? activeMitigations.filter(
-            (m) => !(m.action_type === action.action_type && m.target_id === action.target_id),
-          )
+          (m) => !(m.action_type === action.action_type && m.target_id === action.target_id),
+        )
         : [...activeMitigations, action];
       setActiveMitigations(next);
       void runSim(failedNodeIds, assumptions, simulation?.scenario_name, hazard, next);
@@ -301,26 +331,33 @@ export function App() {
   };
 
   const handleDemoScenarioA = () => {
-    const ids = ['elec-substation-a'];
+    const nodes = network?.nodes || [];
+    const edges = network?.edges || [];
+    const { primary } = pickPrimaryAndSecondaryNodes(nodes, edges);
+    if (!primary) return;
+    const ids = [primary.node_id];
     setFailedNodeIds(ids);
-    setSelectedNodeId('elec-substation-a');
+    setSelectedNodeId(primary.node_id);
     setActiveSection('city3d');
     setCameraFocusTick((t) => t + 1);
-    void runSim(ids, assumptions, 'Scenario A: Substation A Failure');
+    void runSim(ids, assumptions, `Scenario A: ${primary.name} Failure`);
   };
 
   const handleDemoScenarioB = () => {
-    const base = failedNodeIds.includes('elec-substation-a')
+    const nodes = network?.nodes || [];
+    const edges = network?.edges || [];
+    const { primary, secondary } = pickPrimaryAndSecondaryNodes(nodes, edges);
+    if (!primary || !secondary) return;
+
+    const base = failedNodeIds.includes(primary.node_id)
       ? failedNodeIds
-      : ['elec-substation-a', ...failedNodeIds];
-    const ids = base.includes('tel-mobile-tower-b')
-      ? base
-      : [...base, 'tel-mobile-tower-b'];
+      : [primary.node_id, ...failedNodeIds];
+    const ids = base.includes(secondary.node_id) ? base : [...base, secondary.node_id];
     setFailedNodeIds(ids);
-    setSelectedNodeId('tel-mobile-tower-b');
+    setSelectedNodeId(secondary.node_id);
     setActiveSection('city3d');
     setCameraFocusTick((t) => t + 1);
-    void runSim(ids, assumptions, 'Scenario B: Substation A + Mobile Tower B');
+    void runSim(ids, assumptions, `Scenario B: ${primary.name} + ${secondary.name}`);
   };
 
   const handlePreset = useCallback(
@@ -331,7 +368,7 @@ export function App() {
         if (!preset) throw new Error(`Preset ${presetId} unavailable`);
         setHazard(preset.hazard);
         setFailedNodeIds([]);
-        setSelectedNodeId('elec-substation-a');
+        setSelectedNodeId(null);
         setActiveSection('city3d');
         await runSim([], assumptions, preset.name, preset.hazard);
       } catch (err) {
@@ -342,22 +379,23 @@ export function App() {
   );
 
   const handleRunCompare = useCallback(
-    async (aIds: string[], bIds: string[]) => {
+    async (scenarios: DatasetScenarioCandidate[]) => {
+      if (scenarios.length === 0) return;
       setIsLoading(true);
       try {
-        const cmp = await nexusApi.compare(
-          {
-            failed_node_ids: aIds,
-            assumptions,
-            scenario_name: 'Scenario A',
-          },
-          {
-            failed_node_ids: bIds,
-            assumptions,
-            scenario_name: 'Scenario B',
-          },
+        const sims = await Promise.all(
+          scenarios.map((sc) =>
+            nexusApi.simulate(sc.failedNodeIds, assumptions, sc.label, hazard),
+          ),
         );
-        setComparison(cmp);
+        setComparison(
+          scenarios.map((sc, idx) => ({
+            id: sc.id,
+            label: sc.label,
+            failedNodeIds: sc.failedNodeIds,
+            simulation: sims[idx],
+          })),
+        );
         setErrorMsg(null);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Comparison failed');
@@ -365,17 +403,8 @@ export function App() {
         setIsLoading(false);
       }
     },
-    [assumptions],
+    [assumptions, hazard],
   );
-
-  useEffect(() => {
-    if (activeSection === 'compare' && !comparison && network) {
-      void handleRunCompare(
-        ['elec-substation-a'],
-        ['elec-substation-a', 'tel-mobile-tower-b'],
-      );
-    }
-  }, [activeSection, comparison, network, handleRunCompare]);
 
   const performReset = async () => {
     setResetModalOpen(false);
@@ -422,11 +451,18 @@ export function App() {
 
   const visibleNodeIds = useMemo(() => {
     const nodes = network?.nodes || [];
+    const hasSyntheticBaseline = nodes.some(
+      (n) => n.data_classification !== 'real_source_fact',
+    );
     return new Set(
       nodes
         .filter((n) => {
           if (!visibleCategories.has(n.category)) return false;
-          if (selectedCity === 'metro-district' && n.data_classification === 'real_source_fact') {
+          if (
+            selectedCity === 'metro-district' &&
+            hasSyntheticBaseline &&
+            n.data_classification === 'real_source_fact'
+          ) {
             return false;
           }
           return true;
@@ -440,6 +476,84 @@ export function App() {
     return simulation.impacted_nodes.find((n) => n.node_id === selectedNodeId) || null;
   }, [simulation, selectedNodeId]);
 
+  const handleLoginSuccess = (session: AuthSession) => {
+    try {
+      window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+    } catch {
+      // ignore storage errors
+    }
+    setAuthSession(session);
+    setAppStage('intro');
+  };
+
+  const handleSignOut = () => {
+    try {
+      window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setAuthSession(null);
+    setAppStage('login');
+  };
+
+  const handleWorkspaceDatasetLoaded = (res: WorkspaceLoadResponse) => {
+    setNetwork(res.network);
+    setSelectedCity('metro-osm');
+    setFailedNodeIds([]);
+    setSimulation(null);
+    setComparison(null);
+    setActiveMitigations([]);
+    setCopilotResponse(null);
+    setLiveWeatherMeta(null);
+    setSelectedNodeId(null);
+    setActiveSection('city3d');
+    const warnNote = res.warnings.length ? ` • ${res.warnings[0]}` : '';
+    const quarNote =
+      res.summary.quarantined_count > 0
+        ? ` • ${res.summary.quarantined_count} invalid row(s) quarantined`
+        : '';
+    setUploadNotice(
+      `Loaded "${res.summary.workspace_name}": ${res.summary.nodes_loaded} facility node(s) & ${res.summary.edges_total} dependency connection(s)${warnNote}${quarNote}`,
+    );
+    setAppStage('workspace');
+    void loadDataSources();
+  };
+
+  const handleLaunchBuiltInDemo = async () => {
+    await performReset();
+    setSelectedCity('metro-district');
+    setUploadNotice(null);
+    setActiveSection('city3d');
+    setAppStage('workspace');
+  };
+
+  if (!authSession || appStage === 'login') {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  if (appStage === 'intro') {
+    return (
+      <IntroPage
+        session={authSession}
+        onStartUpload={() => setAppStage('upload')}
+        onSkipToDemo={() => void handleLaunchBuiltInDemo()}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  if (appStage === 'upload') {
+    return (
+      <DatasetOnboardingPage
+        session={authSession}
+        onBackToIntro={() => setAppStage('intro')}
+        onDatasetLoaded={handleWorkspaceDatasetLoaded}
+        onUseBuiltInDemo={handleLaunchBuiltInDemo}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
   const safetyText =
     network?.safety_disclaimer ||
     'SIMULATED ESTIMATE ONLY: Outputs are prototype decision-support estimates based on modeled assumptions and synthetic/open data — not operational instructions.';
@@ -448,7 +562,7 @@ export function App() {
     activeSection === 'city3d' || activeSection === 'simulation';
 
   return (
-    <div className="flex flex-col h-screen bg-[#050a14] text-slate-100 overflow-hidden">
+    <div className="flex flex-col h-screen bg-[#252a30] text-[#eceff4] overflow-hidden">
       <SafetyBanner text={safetyText} />
 
       <TopNavBar
@@ -458,18 +572,35 @@ export function App() {
           if (sec === 'datasources') void loadDataSources();
         }}
         nodes={network?.nodes || []}
+        networkName={network?.network_name}
         selectedCity={selectedCity}
         onChangeCity={setSelectedCity}
         onSelectAndFocusNode={handleSelectAndFocusIn3D}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenUploadDataset={() => setAppStage('upload')}
+        onOpenIntro={() => setAppStage('intro')}
+        onSignOut={handleSignOut}
       />
 
       {errorMsg && (
         <div
           role="alert"
-          className="bg-red-950/90 border-b border-red-500/50 text-red-200 px-4 py-1.5 text-xs"
+          className="bg-[#4c1d24] border-b border-[#b91c1c] text-[#fecaca] px-4 py-1.5 text-xs"
         >
           {errorMsg}
+        </div>
+      )}
+
+      {uploadNotice && (
+        <div className="bg-[#1f3b31] border-b border-[#059669] text-[#6ee7b7] px-4 py-1.5 text-xs flex items-center justify-between gap-3">
+          <span>{uploadNotice}</span>
+          <button
+            type="button"
+            onClick={() => setUploadNotice(null)}
+            className="text-[#6ee7b7] hover:text-[#eceff4] font-semibold cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -478,6 +609,7 @@ export function App() {
         <div className="flex flex-1 min-h-0 flex-col lg:flex-row">
           <LeftControlPanel
             nodes={network?.nodes || []}
+            edges={network?.edges || []}
             visibleCategories={visibleCategories}
             onToggleCategory={handleToggleCategory}
             showPopulation={showPopulation}
@@ -543,21 +675,23 @@ export function App() {
 
           {/* Right-Side Intelligence Panel */}
           <aside
-            className="w-full lg:w-[395px] xl:w-[425px] bg-[#091121]/95 border-l border-slate-800 flex flex-col min-h-0 shrink-0"
+            className="w-full lg:w-[395px] xl:w-[425px] bg-[#2b3037] border-l border-[#434b56] flex flex-col min-h-0 shrink-0"
             aria-label="Right-Side Intelligence Panel"
           >
-            <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
+            <div className="px-3.5 py-2.5 border-b border-[#434b56] bg-[#21252b] flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#fbbf24]">
                 Intelligence &amp; Cascade Analysis
               </span>
               {simulation && (
-                <span className="mono text-[10.5px] text-slate-400">
+                <span className="mono text-[10.5px] text-[#9aa5b1]">
                   {simulation.computed_at_ms} ms
                 </span>
               )}
             </div>
             <div className="flex-1 overflow-y-auto p-3.5 flex flex-col gap-3.5">
               <CopilotCard
+                nodes={network?.nodes || []}
+                edges={network?.edges || []}
                 copilotResponse={copilotResponse}
                 isBusy={copilotBusy}
                 onAskCopilot={handleAskCopilot}
@@ -597,7 +731,7 @@ export function App() {
           </aside>
         </div>
       ) : (
-        <main className="flex-1 min-h-0 overflow-y-auto bg-[#070d18]">
+        <main className="flex-1 min-h-0 overflow-y-auto bg-[#252a30]">
           {activeSection === 'overview' && (
             <InfrastructureOverview
               nodes={network?.nodes || []}
@@ -619,14 +753,17 @@ export function App() {
           )}
 
           {activeSection === 'compare' && (
-            <div className="p-5 max-w-5xl mx-auto">
+            <div className="p-5 max-w-6xl mx-auto">
               <ComparisonPanel
                 nodes={network?.nodes || []}
+                networkName={network?.network_name}
                 assumptions={assumptions}
+                hazard={hazard}
                 activeFailedIds={failedNodeIds}
-                comparison={comparison}
+                results={comparison}
                 isLoading={isLoading}
-                onRunCompare={(a, b) => void handleRunCompare(a, b)}
+                onRunCompare={(scenarios) => void handleRunCompare(scenarios)}
+                onClearResults={() => setComparison(null)}
               />
             </div>
           )}

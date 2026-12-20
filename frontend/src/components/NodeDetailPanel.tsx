@@ -86,7 +86,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
           <h3 style={{ margin: '6px 0 2px', fontSize: 15, fontWeight: 700 }}>
             {node.name}
           </h3>
-          <div className="mono" style={{ fontSize: 10.5, color: '#64748b' }}>
+          <div className="mono" style={{ fontSize: 10.5, color: '#9aa5b1' }}>
             {node.node_id} • Source ID: {node.source_id}
           </div>
         </div>
@@ -125,13 +125,12 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
 
         <button
           type="button"
-          className={`btn btn-sm ${
-            activeMitigations.some(
-              (m) => m.action_type === 'add_backup' && m.target_id === node.node_id,
-            )
-              ? 'btn-primary'
-              : ''
-          }`}
+          className={`btn btn-sm ${activeMitigations.some(
+            (m) => m.action_type === 'add_backup' && m.target_id === node.node_id,
+          )
+            ? 'btn-primary'
+            : ''
+            }`}
           onClick={() =>
             onToggleMitigation({
               action_type: 'add_backup',
@@ -153,13 +152,12 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
         {(isFailed || (impact && impact.risk_band !== 'unaffected')) && (
           <button
             type="button"
-            className={`btn btn-sm ${
-              activeMitigations.some(
-                (m) => m.action_type === 'harden_node' && m.target_id === node.node_id,
-              )
-                ? 'btn-primary'
-                : ''
-            }`}
+            className={`btn btn-sm ${activeMitigations.some(
+              (m) => m.action_type === 'harden_node' && m.target_id === node.node_id,
+            )
+              ? 'btn-primary'
+              : ''
+              }`}
             onClick={() =>
               onToggleMitigation({
                 action_type: 'harden_node',
@@ -187,39 +185,39 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
           gap: 8,
           fontSize: 11.5,
           marginBottom: 10,
-          background: 'rgba(15,23,42,0.5)',
+          background: '#262b32',
           padding: 9,
-          borderRadius: 8,
-          border: '1px solid rgba(148,163,184,0.12)',
+          borderRadius: 6,
+          border: '1px solid #434b56',
         }}
       >
         <div>
-          <span style={{ color: '#64748b' }}>Criticality: </span>
+          <span style={{ color: '#9aa5b1' }}>Criticality: </span>
           <strong>
             {node.criticality !== null ? `${node.criticality}/100` : 'Unknown (unrecorded)'}
           </strong>
         </div>
         <div>
-          <span style={{ color: '#64748b' }}>Backup: </span>
+          <span style={{ color: '#9aa5b1' }}>Backup: </span>
           <strong style={{ textTransform: 'capitalize' }}>
             {node.backup_availability}
             {node.backup_duration_hours !== null ? ` (${node.backup_duration_hours}h)` : ''}
           </strong>
         </div>
         <div>
-          <span style={{ color: '#64748b' }}>Service Reach: </span>
+          <span style={{ color: '#9aa5b1' }}>Service Reach: </span>
           <strong>{formatPopulation(node.service_reach)}</strong>
         </div>
         <div>
-          <span style={{ color: '#64748b' }}>Capacity: </span>
+          <span style={{ color: '#9aa5b1' }}>Capacity: </span>
           <strong>{node.capacity || 'Unspecified'}</strong>
         </div>
         <div>
-          <span style={{ color: '#64748b' }}>Confidence: </span>
+          <span style={{ color: '#9aa5b1' }}>Confidence: </span>
           <strong>{Math.round(node.confidence * 100)}%</strong>
         </div>
         <div>
-          <span style={{ color: '#64748b' }}>Coords: </span>
+          <span style={{ color: '#9aa5b1' }}>Coords: </span>
           <strong className="mono" style={{ fontSize: 10.5 }}>
             {node.latitude !== null && node.longitude !== null
               ? `${node.latitude.toFixed(4)}, ${node.longitude.toFixed(4)}`
@@ -232,32 +230,32 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
       <div
         style={{
           fontSize: 11,
-          color: '#cbd5e1',
-          background: 'rgba(56, 189, 248, 0.05)',
-          border: '1px solid rgba(56, 189, 248, 0.18)',
-          borderRadius: 7,
+          color: '#cbd2d9',
+          background: '#262b32',
+          border: '1px solid #586370',
+          borderRadius: 6,
           padding: 8,
           marginBottom: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, marginBottom: 3 }}>
-          <Database size={12} color="#38bdf8" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, color: '#fbbf24', marginBottom: 3 }}>
+          <Database size={12} color="#fbbf24" />
           Provenance &amp; Licence
         </div>
         <div>Provider: {node.source_name}</div>
         <div>Collected: {formatTimestamp(node.collected_at)}</div>
         <div>Licence: {node.licence || 'Unspecified'}</div>
-        {node.notes && <div style={{ color: '#94a3b8', marginTop: 3 }}>{node.notes}</div>}
+        {node.notes && <div style={{ color: '#9aa5b1', marginTop: 3 }}>{node.notes}</div>}
       </div>
 
       {/* Upstream & Downstream Links */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 11 }}>
         <div>
-          <div style={{ fontWeight: 700, color: '#94a3b8', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ fontWeight: 700, color: '#cbd2d9', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
             <ArrowUpRight size={12} /> Upstream Providers ({upstream_dependencies.length})
           </div>
           {upstream_dependencies.length === 0 ? (
-            <div style={{ color: '#64748b' }}>None modeled (root tier)</div>
+            <div style={{ color: '#9aa5b1' }}>None modeled (root tier)</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {upstream_dependencies.map((u) => (
@@ -267,17 +265,17 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
                   onClick={() => onSelectNode(u.node_id)}
                   style={{
                     textAlign: 'left',
-                    background: 'rgba(15,23,42,0.7)',
-                    border: '1px solid rgba(148,163,184,0.16)',
+                    background: '#262b32',
+                    border: '1px solid #4c5563',
                     borderRadius: 6,
                     padding: '4px 7px',
-                    color: '#e2e8f0',
+                    color: '#eceff4',
                     cursor: 'pointer',
                     fontSize: 11,
                   }}
                 >
                   <div style={{ fontWeight: 600 }}>{u.name}</div>
-                  <div style={{ color: '#94a3b8', fontSize: 10 }}>
+                  <div style={{ color: '#9aa5b1', fontSize: 10 }}>
                     {u.dependency_type} • <em>{u.relationship_status}</em>
                   </div>
                 </button>
@@ -287,11 +285,11 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
         </div>
 
         <div>
-          <div style={{ fontWeight: 700, color: '#94a3b8', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ fontWeight: 700, color: '#cbd2d9', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
             <ArrowDownRight size={12} /> Downstream Dependents ({downstream_dependents.length})
           </div>
           {downstream_dependents.length === 0 ? (
-            <div style={{ color: '#64748b' }}>None modeled (leaf service)</div>
+            <div style={{ color: '#9aa5b1' }}>None modeled (leaf service)</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {downstream_dependents.map((d) => (
@@ -301,17 +299,17 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
                   onClick={() => onSelectNode(d.node_id)}
                   style={{
                     textAlign: 'left',
-                    background: 'rgba(15,23,42,0.7)',
-                    border: '1px solid rgba(148,163,184,0.16)',
+                    background: '#262b32',
+                    border: '1px solid #4c5563',
                     borderRadius: 6,
                     padding: '4px 7px',
-                    color: '#e2e8f0',
+                    color: '#eceff4',
                     cursor: 'pointer',
                     fontSize: 11,
                   }}
                 >
                   <div style={{ fontWeight: 600 }}>{d.name}</div>
-                  <div style={{ color: '#94a3b8', fontSize: 10 }}>
+                  <div style={{ color: '#9aa5b1', fontSize: 10 }}>
                     {d.dependency_type} • <em>{d.relationship_status}</em>
                   </div>
                 </button>
@@ -327,10 +325,10 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
             marginTop: 10,
             padding: 7,
             borderRadius: 6,
-            background: 'rgba(250, 204, 21, 0.08)',
-            border: '1px solid rgba(250, 204, 21, 0.25)',
+            background: '#362d1b',
+            border: '1px solid #926114',
             fontSize: 10.5,
-            color: '#fde68a',
+            color: '#fcd34d',
             display: 'flex',
             gap: 6,
           }}
@@ -341,7 +339,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({
       )}
 
       {!impact && (
-        <div style={{ marginTop: 8, fontSize: 11, color: '#64748b', display: 'flex', alignItems: 'center', gap: 5 }}>
+        <div style={{ marginTop: 8, fontSize: 11, color: '#9aa5b1', display: 'flex', alignItems: 'center', gap: 5 }}>
           <ShieldCheck size={13} color="#34d399" />
           Baseline operational state. Click &ldquo;Simulate Failure&rdquo; to trace cascading impacts.
         </div>

@@ -129,6 +129,8 @@ class NetworkRepository:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
         return conn
 
     def _init_schema(self) -> None:
@@ -198,59 +200,114 @@ class NetworkRepository:
             if count == 0:
                 self.reset_to_baseline()
 
-    def reset_to_baseline(self) -> str:
-        """Restore the baseline synthetic/modeled network state cleanly."""
+    def _write_network_rows(
+        self,
+        workspace_name: str,
+        nodes: list[InfrastructureNode],
+        edges: list[DependencyEdge],
+        population_areas: list[PopulationArea],
+    ) -> str:
+        """Replace active network tables atomically with the given workspace payload."""
         now = datetime.now(timezone.utc).isoformat()
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM nodes")
             conn.execute("DELETE FROM edges")
             conn.execute("DELETE FROM population_areas")
 
-            for node in get_baseline_nodes():
-                conn.execute(
+            if nodes:
+                conn.executemany(
                     """
                     INSERT INTO nodes (node_id, source_name, source_id, data_classification, confidence, payload_json, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (
-                        node.node_id,
-                        node.source_name,
-                        node.source_id,
-                        node.data_classification.value,
-                        node.confidence,
-                        node.model_dump_json(),
-                        now,
-                    ),
+                    [
+                        (
+                            node.node_id,
+                            node.source_name,
+                            node.source_id,
+                            node.data_classification.value,
+                            node.confidence,
+                            node.model_dump_json(),
+                            now,
+                        )
+                        for node in nodes
+                    ],
                 )
 
-            for edge in get_baseline_edges():
-                conn.execute(
+            if edges:
+                conn.executemany(
                     """
                     INSERT INTO edges (edge_id, source_node_id, target_node_id, relationship_status, payload_json, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (
-                        edge.edge_id,
-                        edge.source_node_id,
-                        edge.target_node_id,
-                        edge.relationship_status.value,
-                        edge.model_dump_json(),
-                        now,
-                    ),
+                    [
+                        (
+                            edge.edge_id,
+                            edge.source_node_id,
+                            edge.target_node_id,
+                            edge.relationship_status.value,
+                            edge.model_dump_json(),
+                            now,
+                        )
+                        for edge in edges
+                    ],
                 )
 
-            for area in get_baseline_population_areas():
-                conn.execute(
+            if population_areas:
+                conn.executemany(
                     "INSERT INTO population_areas (area_id, payload_json) VALUES (?, ?)",
-                    (area.area_id, area.model_dump_json()),
+                    [(area.area_id, area.model_dump_json()) for area in population_areas],
                 )
 
             conn.execute(
                 "INSERT OR REPLACE INTO metadata (key, value) VALUES ('last_updated_at', ?)",
                 (now,),
             )
+            conn.execute(
+                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('workspace_name', ?)",
+                (workspace_name,),
+            )
             conn.commit()
         return now
+
+    def reset_to_baseline(self) -> str:
+        """Restore the baseline synthetic/modeled network state cleanly."""
+        return self._write_network_rows(
+            workspace_name="Northstar City — Synthetic Winter Digital Twin",
+            nodes=get_baseline_nodes(),
+            edges=get_baseline_edges(),
+            population_areas=get_baseline_population_areas(),
+        )
+
+    def replace_workspace_network(
+        self,
+        workspace_name: str,
+        nodes: list[InfrastructureNode],
+        edges: list[DependencyEdge],
+        population_areas: list[PopulationArea],
+    ) -> str:
+        """Replace active workspace nodes, edges, and population areas cleanly."""
+        return self._write_network_rows(
+            workspace_name=workspace_name,
+            nodes=nodes,
+            edges=edges,
+            population_areas=population_areas,
+        )
+
+    def get_workspace_name(self) -> str:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM metadata WHERE key = 'workspace_name'"
+            ).fetchone()
+            return row[0] if row else "Northstar City — Synthetic Winter Digital Twin"
+
+    def set_workspace_name(self, workspace_name: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('workspace_name', ?)",
+                (workspace_name,),
+            )
+            conn.commit()
 
     def get_last_updated(self) -> str:
         with self._lock, self._connect() as conn:
@@ -419,14 +476,14 @@ class NetworkRepository:
         if not records:
             return
         with self._lock, self._connect() as conn:
-            for rec in records:
-                conn.execute(
-                    """
-                    INSERT INTO quarantined_records
-                        (quarantine_id, run_id, connector_id, raw_identifier,
-                         rejection_reasons_json, raw_payload_json, quarantined_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
+            conn.executemany(
+                """
+                INSERT INTO quarantined_records
+                    (quarantine_id, run_id, connector_id, raw_identifier,
+                     rejection_reasons_json, raw_payload_json, quarantined_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
                     (
                         rec.quarantine_id,
                         rec.run_id,
@@ -435,8 +492,10 @@ class NetworkRepository:
                         json.dumps(rec.rejection_reasons),
                         json.dumps(rec.raw_payload),
                         rec.quarantined_at,
-                    ),
-                )
+                    )
+                    for rec in records
+                ],
+            )
             conn.commit()
 
     def list_ingestion_runs(self, limit: int = 25) -> list[IngestionRun]:

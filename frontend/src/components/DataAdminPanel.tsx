@@ -199,7 +199,7 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
           onChange={(e) => setAdminKey(e.target.value)}
           aria-label="Administrator API Key"
         />
-        <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 5 }}>
+        <div style={{ fontSize: 10.5, color: '#9aa5b1', marginTop: 5 }}>
           External API credentials stay server-side (Secrets Manager in AWS) and are never
           exposed to the browser. Unintegrated providers remain marked NOT CONNECTED.
         </div>
@@ -210,7 +210,7 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
             alignItems: 'center',
             gap: 6,
             fontSize: 11.5,
-            color: '#cbd5e1',
+            color: '#cbd2d9',
             marginTop: 8,
             cursor: 'pointer',
           }}
@@ -224,7 +224,7 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
         </label>
 
         {busyMsg && (
-          <div style={{ fontSize: 11.5, color: '#38bdf8', marginTop: 8 }}>{busyMsg}</div>
+          <div style={{ fontSize: 11.5, color: '#fbbf24', marginTop: 8 }}>{busyMsg}</div>
         )}
         {feedback && (
           <div
@@ -237,9 +237,8 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
                 feedback.type === 'ok'
                   ? 'rgba(16, 185, 129, 0.14)'
                   : 'rgba(239, 68, 68, 0.14)',
-              border: `1px solid ${
-                feedback.type === 'ok' ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.45)'
-              }`,
+              border: `1px solid ${feedback.type === 'ok' ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.45)'
+                }`,
               color: feedback.type === 'ok' ? '#6ee7b7' : '#fca5a5',
             }}
           >
@@ -262,8 +261,8 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
                 <div
                   key={c.connector_id}
                   style={{
-                    background: 'rgba(15,23,42,0.65)',
-                    border: '1px solid rgba(148,163,184,0.16)',
+                    background: '#262b32',
+                    border: '1px solid #434b56',
                     borderRadius: 8,
                     padding: 9,
                     fontSize: 11.5,
@@ -287,21 +286,21 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
                       className="badge"
                       style={{
                         color: st.color,
-                        background: 'rgba(15,23,42,0.9)',
+                        background: '#21252b',
                         border: `1px solid ${st.color}66`,
                       }}
                     >
                       {st.label}
                     </span>
                   </div>
-                  <div style={{ fontSize: 10.5, color: '#94a3b8', marginTop: 3 }}>
+                  <div style={{ fontSize: 10.5, color: '#cbd2d9', marginTop: 3 }}>
                     Domain: {c.domain} • {c.method}
                   </div>
-                  <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 2 }}>
+                  <div style={{ fontSize: 10.5, color: '#9aa5b1', marginTop: 2 }}>
                     Licence: {c.licence} • {c.freshness_policy}
                   </div>
                   {c.is_implemented && (
-                    <div style={{ fontSize: 10.5, color: '#cbd5e1', marginTop: 4 }}>
+                    <div style={{ fontSize: 10.5, color: '#cbd2d9', marginTop: 4 }}>
                       Last update: <strong>{formatTimestamp(c.last_successful_run)}</strong> •
                       Accepted: <strong>{c.last_records_accepted}</strong> • Rejected:{' '}
                       <strong>{c.last_records_rejected}</strong> • Classification:{' '}
@@ -337,7 +336,7 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
       <div className="card">
         <div className="card-header">
           <div className="card-title">
-            <Upload size={14} color="#38bdf8" />
+            <Upload size={14} color="#fbbf24" />
             Manual File Import (CSV / JSON / GeoJSON)
           </div>
           <a
@@ -350,7 +349,7 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
             Sample CSV
           </a>
         </div>
-        <p style={{ fontSize: 11, color: '#94a3b8', margin: '0 0 8px' }}>
+        <p style={{ fontSize: 11, color: '#9aa5b1', margin: '0 0 8px' }}>
           Use for CEA reports, Census aggregates, or municipal GeoJSON exports. Raw files
           are preserved unmodified before validation and quarantine.
         </p>
@@ -432,7 +431,7 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
             <AlertTriangle size={14} color="#f59e0b" />
             Proximity-Only Candidates (Human Review Required)
           </div>
-          <p style={{ fontSize: 10.5, color: '#94a3b8', margin: '0 0 6px' }}>
+          <p style={{ fontSize: 10.5, color: '#9aa5b1', margin: '0 0 6px' }}>
             Geographic proximity does NOT prove operational dependency. Requires domain
             review before adding as a modeled/verified edge.
           </p>
@@ -441,14 +440,14 @@ export const DataAdminPanel: React.FC<DataAdminPanelProps> = ({
               <div
                 key={`${s.source_node_id}-${s.target_node_id}-${idx}`}
                 style={{
-                  background: 'rgba(15,23,42,0.55)',
+                  background: '#262b32',
                   padding: '5px 7px',
                   borderRadius: 5,
-                  border: '1px solid rgba(148,163,184,0.14)',
+                  border: '1px solid #434b56',
                 }}
               >
                 <strong>{s.source_name}</strong> ↔ <strong>{s.target_name}</strong> ({s.distance_km} km)
-                <span style={{ color: '#94a3b8' }}> • {s.suggested_dependency_type}</span>
+                <span style={{ color: '#9aa5b1' }}> • {s.suggested_dependency_type}</span>
               </div>
             ))}
           </div>

@@ -151,3 +151,43 @@ def test_copilot_and_weather_endpoints(tmp_path: Path) -> None:
     assert cop["simulation"]["hazard_inputs"]["temperature_c"] == -16.0
     assert len(cop["recommended_actions"]) >= 1
     assert "# NEXUS WinterGuard" in cop["markdown_report"]
+
+
+def test_login_and_workspace_electrical_dataset_upload_auto_topology(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+
+    # 1. Login endpoint
+    r_login = client.post(
+        "/api/auth/login",
+        json={"email": "engineer@northstar-grid.org", "password": "WinterGuard@2026"},
+    )
+    assert r_login.status_code == 200
+    assert r_login.json()["authenticated"] is True
+
+    # 2. Sample electrical CSV download + workspace upload with auto-connect
+    r_sample = client.get("/api/workspace/sample-electrical-csv")
+    assert r_sample.status_code == 200
+    csv_bytes = r_sample.text.encode("utf-8")
+
+    r_up = client.post(
+        "/api/workspace/load-dataset?workspace_name=Minneapolis%20Grid&replace_existing=true&auto_connect=true",
+        files={"file": ("minneapolis_grid.csv", csv_bytes, "text/csv")},
+    )
+    assert r_up.status_code == 200
+    up_data = r_up.json()
+    assert up_data["summary"]["nodes_loaded"] == 9
+    assert up_data["summary"]["auto_edges_created"] >= 6
+    assert up_data["network"]["network_name"] == "Minneapolis Grid"
+
+    # 3. Verify simulation & cascade works on the newly uploaded electrical grid
+    feeder_id = next(
+        n["node_id"]
+        for n in up_data["network"]["nodes"]
+        if "Feeder" in n["name"]
+    )
+    r_sim = client.post("/api/simulate", json={"failed_node_ids": [feeder_id]})
+    assert r_sim.status_code == 200
+    sim_data = r_sim.json()
+    assert sim_data["summary"]["failed_count"] >= 1
+    assert sim_data["summary"]["affected_count"] >= 3
+    assert len(sim_data["road_accessibility"]) >= 1

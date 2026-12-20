@@ -12,6 +12,7 @@ import { nodeToWorldPos } from './cityCoords';
 interface WinterWeather3DProps {
   hazard: WinterHazardInputs;
   nodes: InfrastructureNode[];
+  worldSpread: number;
   roadAccessibility: RoadAccessibilityResult[];
   selectedNodeId: string | null;
   showLabels: boolean;
@@ -22,6 +23,7 @@ const MAX_SNOWFLAKES = 900;
 export const WinterWeather3D: React.FC<WinterWeather3DProps> = ({
   hazard,
   nodes,
+  worldSpread,
   roadAccessibility,
   selectedNodeId,
   showLabels,
@@ -31,10 +33,10 @@ export const WinterWeather3D: React.FC<WinterWeather3DProps> = ({
   const nodePosMap = useMemo(() => {
     const map = new Map<string, [number, number, number]>();
     for (const node of nodes) {
-      map.set(node.node_id, nodeToWorldPos(node));
+      map.set(node.node_id, nodeToWorldPos(node, worldSpread));
     }
     return map;
-  }, [nodes]);
+  }, [nodes, worldSpread]);
 
   // Deterministic initial snowflake cloud
   const { positions, speeds } = useMemo(() => {
@@ -45,14 +47,16 @@ export const WinterWeather3D: React.FC<WinterWeather3DProps> = ({
       seed = (seed * 1664525 + 1013904223) % 4294967296;
       return seed / 4294967296;
     };
+    const spanX = 68 * worldSpread;
+    const spanZ = 48 * worldSpread;
     for (let i = 0; i < MAX_SNOWFLAKES; i++) {
-      pos[i * 3] = (rand() - 0.5) * 68;
+      pos[i * 3] = (rand() - 0.5) * spanX;
       pos[i * 3 + 1] = rand() * 26 + 0.5;
-      pos[i * 3 + 2] = (rand() - 0.5) * 48;
+      pos[i * 3 + 2] = (rand() - 0.5) * spanZ;
       spd[i] = 0.7 + rand() * 0.9;
     }
     return { positions: pos, speeds: spd };
-  }, []);
+  }, [worldSpread]);
 
   const activeCount = useMemo(() => {
     if (hazard.snowfall_intensity <= 4) return 0;
@@ -75,8 +79,8 @@ export const WinterWeather3D: React.FC<WinterWeather3DProps> = ({
       arr[idx + 2] += windDriftZ * speeds[i] * delta;
 
       if (arr[idx + 1] < 0.1) arr[idx + 1] = 26;
-      if (arr[idx] > 34) arr[idx] = -34;
-      if (arr[idx + 2] > 24) arr[idx + 2] = -24;
+      if (arr[idx] > 34 * worldSpread) arr[idx] = -34 * worldSpread;
+      if (arr[idx + 2] > 24 * worldSpread) arr[idx + 2] = -24 * worldSpread;
     }
     attr.needsUpdate = true;
   });

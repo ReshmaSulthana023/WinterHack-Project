@@ -287,6 +287,31 @@ export interface LiveWeatherResponse {
   raw_metrics: Record<string, number>;
 }
 
+export interface AuthSession {
+  authenticated: boolean;
+  email: string;
+  display_name: string;
+  role: string;
+  admin_api_key: string;
+  message: string;
+}
+
+export interface WorkspaceLoadResponse {
+  run: IngestionRun;
+  quarantined: QuarantinedRecord[];
+  warnings: string[];
+  summary: {
+    workspace_name: string;
+    replace_existing: boolean;
+    auto_connected: boolean;
+    nodes_loaded: number;
+    edges_total: number;
+    auto_edges_created: number;
+    quarantined_count: number;
+  };
+  network: NetworkResponse;
+}
+
 export interface NodeDelta {
   node_id: string;
   name: string;

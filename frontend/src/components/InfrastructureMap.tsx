@@ -231,7 +231,7 @@ export const InfrastructureMap: React.FC<InfrastructureMapProps> = ({
                 onClick={() => toggleCategory(cat)}
                 style={
                   active
-                    ? { borderColor: meta.border, background: meta.bg, color: '#f8fafc' }
+                    ? { borderColor: meta.border, background: meta.bg, color: meta.color }
                     : undefined
                 }
               >
@@ -375,8 +375,19 @@ export const InfrastructureMap: React.FC<InfrastructureMapProps> = ({
                 </g>
               ))}
 
-            {/* Directed Dependency Edges */}
-            {edges.map((edge) => {
+            {/* Directed Dependency Edges (sampled when >300 edges to preserve smooth 2D SVG zoom/pan) */}
+            {(edges.length > 300
+              ? edges
+                  .filter(
+                    (edge) =>
+                      activeCascadeEdges.has(`${edge.source_node_id}->${edge.target_node_id}`) ||
+                      (selectedNodeId !== null &&
+                        (edge.source_node_id === selectedNodeId ||
+                          edge.target_node_id === selectedNodeId)),
+                  )
+                  .slice(0, 240)
+              : edges
+            ).map((edge) => {
               if (
                 !visibleNodeSet.has(edge.source_node_id) ||
                 !visibleNodeSet.has(edge.target_node_id)
@@ -445,8 +456,8 @@ export const InfrastructureMap: React.FC<InfrastructureMapProps> = ({
               );
             })}
 
-            {/* Infrastructure Nodes */}
-            {nodes.map((node) => {
+            {/* Infrastructure Nodes (lightweight dots for >250 node datasets + full badges for key nodes) */}
+            {nodes.map((node, idx) => {
               if (!visibleNodeSet.has(node.node_id)) return null;
               const pos = nodePositions.get(node.node_id);
               if (!pos) return null;
@@ -466,6 +477,33 @@ export const InfrastructureMap: React.FC<InfrastructureMapProps> = ({
 
               const ringColor =
                 band === 'unaffected' ? catMeta.color : bandMeta.border;
+
+              const renderCompactDot =
+                nodes.length > 250 &&
+                !isSelected &&
+                !isFailed &&
+                !(impact && impact.dependency_paths.length > 0) &&
+                idx % Math.max(1, Math.floor(nodes.length / 80)) !== 0;
+
+              if (renderCompactDot) {
+                return (
+                  <circle
+                    key={node.node_id}
+                    data-node-interactive="true"
+                    cx={pos.x}
+                    cy={pos.y}
+                    r={4}
+                    fill={ringColor}
+                    fillOpacity={0.78}
+                    stroke="#0f172a"
+                    strokeWidth={0.8}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => onSelectNode(node.node_id)}
+                  >
+                    <title>{`${node.name} (${catMeta.label})`}</title>
+                  </circle>
+                );
+              }
 
               return (
                 <g

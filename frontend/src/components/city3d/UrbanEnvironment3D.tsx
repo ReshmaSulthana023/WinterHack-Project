@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { InfrastructureNode } from '../../types/nexus';
-import { nodeToWorldPos } from './cityCoords';
+import { getWorldSpread, nodeToWorldPos } from './cityCoords';
 
 interface UrbanEnvironment3DProps {
   nodes: InfrastructureNode[];
@@ -11,8 +11,8 @@ interface UrbanEnvironment3DProps {
 
 /**
  * Performance-efficient procedural smart city terrain:
- * - District ground plane + subtle grid
- * - Arterial roads, intersections, railway corridor, and urban waterway
+ * - District ground plane + subtle grid (adapts cleanly to dataset scale)
+ * - Arterial roads, intersections, railway corridor, and urban waterway for compact cities
  * - InstancedMesh skyline buildings & trees placed outside infrastructure node footprints
  */
 export const UrbanEnvironment3D: React.FC<UrbanEnvironment3DProps> = ({
@@ -23,14 +23,22 @@ export const UrbanEnvironment3D: React.FC<UrbanEnvironment3DProps> = ({
   const buildingMeshRef = useRef<THREE.InstancedMesh>(null);
   const treeCanopyRef = useRef<THREE.InstancedMesh>(null);
   const treeTrunkRef = useRef<THREE.InstancedMesh>(null);
+  const worldSpread = useMemo(() => getWorldSpread(nodes.length), [nodes.length]);
+  const compactDistrict = nodes.length <= 180;
 
   const nodePositions = useMemo(
-    () => nodes.map((n) => nodeToWorldPos(n)),
-    [nodes],
+    () => (compactDistrict ? nodes.map((n) => nodeToWorldPos(n, worldSpread)) : []),
+    [nodes, compactDistrict, worldSpread],
   );
 
-  // Deterministic city blocks avoiding roads, river, and facility footprints
+  // Deterministic city blocks avoiding roads, river, and facility footprints (compact cities only)
   const { buildings, trees } = useMemo(() => {
+    if (!compactDistrict) {
+      return {
+        buildings: [] as Array<{ pos: [number, number, number]; scale: [number, number, number] }>,
+        trees: [] as Array<{ pos: [number, number, number]; scale: number }>,
+      };
+    }
     const bList: Array<{ pos: [number, number, number]; scale: [number, number, number] }> = [];
     const tList: Array<{ pos: [number, number, number]; scale: number }> = [];
 
@@ -72,7 +80,7 @@ export const UrbanEnvironment3D: React.FC<UrbanEnvironment3DProps> = ({
       }
     }
     return { buildings: bList, trees: tList };
-  }, [nodePositions]);
+  }, [compactDistrict, nodePositions]);
 
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D();
@@ -118,7 +126,7 @@ export const UrbanEnvironment3D: React.FC<UrbanEnvironment3DProps> = ({
     <group>
       {/* Base Ground Terrain (frosts over as snow/ice increases) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
-        <planeGeometry args={[86, 64]} />
+        <planeGeometry args={[92 * worldSpread, 68 * worldSpread]} />
         <meshStandardMaterial
           color={
             snowIntensity >= 65
@@ -133,9 +141,19 @@ export const UrbanEnvironment3D: React.FC<UrbanEnvironment3DProps> = ({
       </mesh>
 
       {/* Subtle Geospatial Coordinate Grid */}
-      <gridHelper args={[72, 36, '#1e3a5f', '#0f2038']} position={[0, -0.02, 0]} />
+      <gridHelper
+        args={[
+          76 * worldSpread,
+          compactDistrict ? 36 : Math.min(90, Math.round(36 * Math.min(2.5, worldSpread))),
+          '#1e3a5f',
+          '#0f2038',
+        ]}
+        position={[0, -0.02, 0]}
+      />
 
-      {/* Urban Canal / River (under Arterial Bridge Corridor) */}
+      {compactDistrict && (
+        <>
+          {/* Urban Canal / River (under Arterial Bridge Corridor) */}
       <mesh
         rotation={[-Math.PI / 2, 0, -0.15]}
         position={[12, -0.01, -12.6]}
@@ -208,6 +226,8 @@ export const UrbanEnvironment3D: React.FC<UrbanEnvironment3DProps> = ({
           <meshStandardMaterial color="#64748b" metalness={0.8} roughness={0.3} />
         </mesh>
       </group>
+        </>
+      )}
 
       {/* Instanced City Skyline Context Buildings */}
       {buildings.length > 0 && (

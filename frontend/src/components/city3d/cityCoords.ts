@@ -34,8 +34,17 @@ export const CAMERA_PRESETS: CameraPreset[] = [
   },
 ];
 
+/** Scale world spread dynamically so dense 500–10,000+ node networks maintain wide open spacing between objects. */
+export function getWorldSpread(nodeCount: number): number {
+  if (nodeCount <= 120) return 1.0;
+  return Math.min(22.0, Math.max(2.0, Math.sqrt(nodeCount / 22)));
+}
+
 /** Convert backend node (x: 0..1000, y: 0..650 or lat/lon) to 3D city world coords [x, 0, z]. */
-export function nodeToWorldPos(node: InfrastructureNode): [number, number, number] {
+export function nodeToWorldPos(
+  node: InfrastructureNode,
+  worldSpread: number = 1.0,
+): [number, number, number] {
   let cx = node.x;
   let cy = node.y;
 
@@ -50,13 +59,19 @@ export function nodeToWorldPos(node: InfrastructureNode): [number, number, numbe
     cy = 585 - ((clampedLat - minLat) / (maxLat - minLat)) * 505;
   }
 
-  const px = ((cx ?? 500) - 500) * 0.056;
-  const pz = ((cy ?? 325) - 325) * 0.056;
+  const scale = 0.056 * worldSpread;
+  const px = ((cx ?? 500) - 500) * scale;
+  const pz = ((cy ?? 325) - 325) * scale;
   return [Number(px.toFixed(2)), 0, Number(pz.toFixed(2))];
 }
 
-export function areaToWorldPos(x: number, y: number): [number, number, number] {
-  return [(x - 500) * 0.056, 0, (y - 325) * 0.056];
+export function areaToWorldPos(
+  x: number,
+  y: number,
+  worldSpread: number = 1.0,
+): [number, number, number] {
+  const scale = 0.056 * worldSpread;
+  return [(x - 500) * scale, 0, (y - 325) * scale];
 }
 
 export function getStatusVisual(

@@ -193,26 +193,81 @@ def _compute_dependency_impacts(
     return impacts, hops
 
 
+def _compute_descendant_counts(graph: nx.DiGraph) -> dict[str, int]:
+    """Compute exact downstream reachable node counts in linear/bitset time even for 10k+ nodes."""
+    n = graph.number_of_nodes()
+    if n <= 250:
+        return {nid: len(nx.descendants(graph, nid)) for nid in graph.nodes}
+
+    cond = nx.condensation(graph)
+    members: dict[int, list[str]] = {
+        scc_id: list(data["members"]) for scc_id, data in cond.nodes(data=True)
+    }
+    scc_size = {scc_id: len(m) for scc_id, m in members.items()}
+
+    # Assign contiguous bit index per SCC
+    scc_ids = list(cond.nodes)
+    scc_bit = {scc_id: (1 << i) for i, scc_id in enumerate(scc_ids)}
+    scc_reach_mask: dict[int, int] = {scc_id: 0 for scc_id in scc_ids}
+
+    for scc_id in reversed(list(nx.topological_sort(cond))):
+        mask = 0
+        for succ in cond.successors(scc_id):
+            mask |= scc_bit[succ] | scc_reach_mask[succ]
+        scc_reach_mask[scc_id] = mask
+
+    # Decode mask counts
+    scc_downstream_count: dict[int, int] = {}
+    if all(size == 1 for size in scc_size.values()):
+        for scc_id in scc_ids:
+            scc_downstream_count[scc_id] = scc_reach_mask[scc_id].bit_count()
+    else:
+        for scc_id in scc_ids:
+            mask = scc_reach_mask[scc_id]
+            cnt = scc_size[scc_id] - 1
+            for other_id in scc_ids:
+                if mask & scc_bit[other_id]:
+                    cnt += scc_size[other_id]
+            scc_downstream_count[scc_id] = cnt
+
+    counts: dict[str, int] = {}
+    for scc_id, node_list in members.items():
+        val = scc_downstream_count[scc_id]
+        for nid in node_list:
+            counts[nid] = val
+    return counts
+
+
 def _collect_dependency_paths(
     graph: nx.DiGraph,
     node_map: dict[str, InfrastructureNode],
     failed_ids: list[str],
     target_id: str,
     max_paths: int = 4,
+    fast_mode: bool = False,
 ) -> list[DependencyPathInfo]:
     """Collect shortest/simple causal paths from any failed node to target_id."""
     if target_id in failed_ids:
         return []
     collected: list[DependencyPathInfo] = []
     for fid in failed_ids:
-        if not nx.has_path(graph, fid, target_id):
-            continue
-        try:
-            paths = list(nx.all_simple_paths(graph, fid, target_id, cutoff=5))
-        except nx.NetworkXNoPath:
-            continue
-        paths.sort(key=len)
-        for p in paths[:2]:
+        if fast_mode:
+            try:
+                shortest = nx.shortest_path(graph, fid, target_id)
+                paths = [shortest] if len(shortest) <= 7 else []
+            except nx.NetworkXNoPath:
+                continue
+        else:
+            if not nx.has_path(graph, fid, target_id):
+                continue
+            try:
+                paths = list(nx.all_simple_paths(graph, fid, target_id, cutoff=5))
+            except nx.NetworkXNoPath:
+                continue
+            paths.sort(key=len)
+            paths = paths[:2]
+
+        for p in paths:
             statuses: list[RelationshipStatus] = []
             dep_types: list[str] = []
             for idx in range(len(p) - 1):
@@ -387,6 +442,15 @@ def run_simulation(
     dep_impacts, hop_distances = _compute_dependency_impacts(
         graph, cascade_source_ids, assumptions.failure_severity
     )
+    large_graph = len(nodes) > 250
+    descendant_counts = (
+        _compute_descendant_counts(graph)
+        if any(
+            nid in failed_set or nid in hazard_failed_ids or dep_impacts[nid] > 0.0
+            for nid in graph.nodes
+        )
+        else {}
+    )
 
     impacted_results: list[ImpactedNodeResult] = []
     recovery_candidates: list[tuple[float, RecoveryPriorityItem]] = []
@@ -456,7 +520,17 @@ def run_simulation(
         )
         band_counts[band] += 1
 
-        paths = _collect_dependency_paths(graph, node_map, all_failed_source_ids, nid)
+        paths = (
+            _collect_dependency_paths(
+                graph,
+                node_map,
+                all_failed_source_ids,
+                nid,
+                fast_mode=large_graph,
+            )
+            if (not is_failed and dep_impact > 0.0 and hop_distances[nid] >= 0)
+            else []
+        )
         if not is_failed and paths:
             edge_statuses = {s for p in paths for s in p.edge_statuses}
             if RelationshipStatus.verified not in edge_statuses:
@@ -536,8 +610,7 @@ def run_simulation(
 
         # Recovery priority calculation for failed or impacted nodes (Section 9.3)
         if is_failed or dep_impact > 0.0:
-            downstream_nodes = nx.descendants(graph, nid)
-            downstream_count = len(downstream_nodes)
+            downstream_count = descendant_counts.get(nid, 0)
             downstream_reach_score = min(
                 100.0,
                 (downstream_count / max(1, len(nodes) - 1)) * 185.0
@@ -617,6 +690,7 @@ def run_simulation(
     road_accessibility, facility_accessibility = calculate_road_accessibility(
         request.hazard,
         cleared_road_ids=cleared_road_ids,
+        nodes=nodes,
     )
     node_name_map = {node.node_id: node.name for node in nodes}
     facility_accessibility = [

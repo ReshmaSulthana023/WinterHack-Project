@@ -1,36 +1,49 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Bot,
   Download,
   Send,
   ShieldCheck,
-  Sparkles,
+  Terminal,
 } from 'lucide-react';
 import type {
   CopilotResponse,
+  DependencyEdge,
+  InfrastructureNode,
   MitigationAction,
 } from '../types/nexus';
+import { pickPrimaryAndSecondaryNodes } from '../utils/datasetScenarios';
 
 interface CopilotCardProps {
+  nodes?: InfrastructureNode[];
+  edges?: DependencyEdge[];
   copilotResponse: CopilotResponse | null;
   isBusy: boolean;
   onAskCopilot: (prompt: string) => Promise<void>;
   onApplyMitigations: (actions: MitigationAction[]) => void;
 }
 
-const QUICK_PROMPTS = [
-  'Ice storm at -16C for 18h knocks out Substation A',
-  'Snowstorm for 24h with Mobile Tower B failure',
-  'Extreme cold -22C with 80 km/h wind',
-];
-
 export const CopilotCard: React.FC<CopilotCardProps> = ({
+  nodes = [],
+  edges = [],
   copilotResponse,
   isBusy,
   onAskCopilot,
   onApplyMitigations,
 }) => {
   const [prompt, setPrompt] = useState('');
+
+  const quickPrompts = useMemo(() => {
+    const { primary, secondary } = pickPrimaryAndSecondaryNodes(nodes, edges);
+    const prompts: string[] = [];
+    if (primary) {
+      prompts.push(`Ice storm at -16C for 18h knocks out ${primary.name}`);
+    }
+    if (secondary) {
+      prompts.push(`Snowstorm for 24h with ${secondary.name} failure`);
+    }
+    prompts.push('Extreme cold -22C with 80 km/h wind');
+    return prompts;
+  }, [nodes, edges]);
 
   const submit = async (text: string) => {
     const clean = text.trim();
@@ -55,19 +68,25 @@ export const CopilotCard: React.FC<CopilotCardProps> = ({
     <div
       className="card"
       style={{
-        borderColor: 'rgba(56, 189, 248, 0.35)',
-        background: 'linear-gradient(160deg, rgba(14, 30, 58, 0.9), rgba(15, 23, 42, 0.88))',
+        borderColor: '#586370',
+        background: '#30363e',
       }}
     >
       <div className="card-header">
         <div className="card-title">
-          <Bot size={14} color="#38bdf8" />
-          AI Emergency Commander
+          <Terminal size={14} color="#f59e0b" />
+          Incident Operations Assistant
         </div>
         {copilotResponse && (
-          <span className="badge bg-sky-500/15 text-sky-300 border border-sky-400/35">
-            <Sparkles size={10} />
-            {copilotResponse.mode === 'gemini_api' ? 'Gemini AI' : 'Hybrid Rule AI'}
+          <span
+            className="badge"
+            style={{
+              background: '#262b32',
+              color: '#fbbf24',
+              border: '1px solid #926114',
+            }}
+          >
+            {copilotResponse.mode === 'gemini_api' ? 'LLM + Rules' : 'Rule Engine'}
           </span>
         )}
       </div>
@@ -84,14 +103,18 @@ export const CopilotCard: React.FC<CopilotCardProps> = ({
           className="input-field"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Ask e.g. 'Ice storm -16C 18h knocks out Substation A'..."
-          aria-label="Ask AI Emergency Commander"
+          placeholder={
+            nodes.length > 0
+              ? `Describe scenario e.g. 'Ice storm -16C 18h ${nodes[0].name}'...`
+              : "Describe scenario e.g. 'Ice storm -16C 18h knocks out primary feeder'..."
+          }
+          aria-label="Incident Operations Assistant Query"
         />
         <button
           type="submit"
           className="btn btn-primary btn-sm"
           disabled={isBusy || !prompt.trim()}
-          title="Run AI Scenario & Briefing"
+          title="Run Contingency Query"
         >
           <Send size={12} />
           Run
@@ -99,7 +122,7 @@ export const CopilotCard: React.FC<CopilotCardProps> = ({
       </form>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 7 }}>
-        {QUICK_PROMPTS.map((q) => (
+        {quickPrompts.map((q) => (
           <button
             key={q}
             type="button"
@@ -121,20 +144,20 @@ export const CopilotCard: React.FC<CopilotCardProps> = ({
           style={{
             marginTop: 9,
             paddingTop: 9,
-            borderTop: '1px solid rgba(148,163,184,0.18)',
+            borderTop: '1px solid #434b56',
             display: 'flex',
             flexDirection: 'column',
             gap: 6,
             fontSize: 11.5,
           }}
         >
-          <div style={{ fontSize: 10.5, color: '#7dd3fc', fontWeight: 600 }}>
-            Intent: {copilotResponse.parsed_intent}
+          <div style={{ fontSize: 10.5, color: '#fbbf24', fontWeight: 700 }}>
+            Parsed Parameters: {copilotResponse.parsed_intent}
           </div>
-          <p style={{ margin: 0, color: '#e2e8f0', lineHeight: 1.4 }}>
+          <p style={{ margin: 0, color: '#eceff4', lineHeight: 1.4 }}>
             {copilotResponse.summary}
           </p>
-          <ul style={{ margin: 0, paddingLeft: 16, color: '#cbd5e1', fontSize: 11 }}>
+          <ul style={{ margin: 0, paddingLeft: 16, color: '#cbd2d9', fontSize: 11 }}>
             {copilotResponse.recommended_actions.map((act, idx) => (
               <li key={idx} style={{ marginBottom: 2 }}>
                 {act}
@@ -150,7 +173,7 @@ export const CopilotCard: React.FC<CopilotCardProps> = ({
                 onClick={() => onApplyMitigations(copilotResponse.suggested_mitigations)}
               >
                 <ShieldCheck size={12} />
-                Apply AI Mitigations &amp; Measure ROI
+                Apply Recommended Mitigations
               </button>
             )}
             <button

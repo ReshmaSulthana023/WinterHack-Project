@@ -1,4 +1,5 @@
 import type {
+  AuthSession,
   CompareResponse,
   CopilotResponse,
   DataSourcesResponse,
@@ -10,6 +11,7 @@ import type {
   SimulationAssumptions,
   WeatherCityOption,
   WinterHazardInputs,
+  WorkspaceLoadResponse,
 } from '../types/nexus';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
@@ -79,6 +81,40 @@ export const nexusApi = {
     requestJson<LiveWeatherResponse>(
       `/api/weather/live?city=${encodeURIComponent(cityId)}`,
     ),
+
+  login: (email: string, password: string) =>
+    requestJson<AuthSession>('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    }),
+
+  loadWorkspaceDataset: (
+    file: File,
+    opts: {
+      workspaceName?: string;
+      replaceExisting: boolean;
+      autoConnect: boolean;
+    },
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    const params = new URLSearchParams();
+    if (opts.workspaceName?.trim()) {
+      params.set('workspace_name', opts.workspaceName.trim());
+    }
+    params.set('replace_existing', String(opts.replaceExisting));
+    params.set('auto_connect', String(opts.autoConnect));
+    return requestJson<WorkspaceLoadResponse>(
+      `/api/workspace/load-dataset?${params.toString()}`,
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+  },
+
+  sampleElectricalCsvUrl: `${API_BASE}/api/workspace/sample-electrical-csv`,
 
   compare: (
     scenarioA: {

@@ -12,6 +12,7 @@ import { nodeToWorldPos } from './cityCoords';
 interface DependencyLines3DProps {
   nodes: InfrastructureNode[];
   edges: DependencyEdge[];
+  worldSpread: number;
   visibleNodeIds: Set<string>;
   selectedNodeId: string | null;
   simulation: SimulateResponse | null;
@@ -57,6 +58,7 @@ const PulseTraveler: React.FC<PulseTravelerProps> = ({
 export const DependencyLines3D: React.FC<DependencyLines3DProps> = ({
   nodes,
   edges,
+  worldSpread,
   visibleNodeIds,
   selectedNodeId,
   simulation,
@@ -67,10 +69,10 @@ export const DependencyLines3D: React.FC<DependencyLines3DProps> = ({
   const posMap = useMemo(() => {
     const map = new Map<string, [number, number, number]>();
     for (const n of nodes) {
-      map.set(n.node_id, nodeToWorldPos(n));
+      map.set(n.node_id, nodeToWorldPos(n, worldSpread));
     }
     return map;
-  }, [nodes]);
+  }, [nodes, worldSpread]);
 
   // Map active causal edges and their hop index from backend simulation paths
   const activeEdgeHops = useMemo(() => {
@@ -91,13 +93,66 @@ export const DependencyLines3D: React.FC<DependencyLines3DProps> = ({
     return map;
   }, [simulation]);
 
-  const renderedEdges = useMemo(() => {
-    return edges
-      .filter(
-        (e) =>
-          visibleNodeIds.has(e.source_node_id) &&
-          visibleNodeIds.has(e.target_node_id),
-      )
+  const { renderedEdges, backgroundLinePositions } = useMemo(() => {
+    const visibleEdges = edges.filter(
+      (e) =>
+        visibleNodeIds.has(e.source_node_id) &&
+        visibleNodeIds.has(e.target_node_id),
+    );
+
+    const largeMode = visibleEdges.length > 320;
+    let bgPositions: Float32Array | null = null;
+    let detailSourceEdges = visibleEdges;
+
+    if (largeMode) {
+      const priorityEdges: DependencyEdge[] = [];
+      const bgEdges: DependencyEdge[] = [];
+
+      for (const edge of visibleEdges) {
+        const causalHop = activeEdgeHops.get(
+          `${edge.source_node_id}->${edge.target_node_id}`,
+        );
+        const isCascadeActive =
+          causalHop !== undefined && causalHop <= activeCascadeHop;
+        const isSelectedRelated =
+          selectedNodeId &&
+          (edge.source_node_id === selectedNodeId ||
+            edge.target_node_id === selectedNodeId);
+
+        if (isCascadeActive || isSelectedRelated) {
+          priorityEdges.push(edge);
+        } else {
+          bgEdges.push(edge);
+        }
+      }
+
+      // If few cascade/selected edges, keep a small sample of high-weight backbone arcs
+      if (priorityEdges.length < 80) {
+        for (const e of bgEdges.slice(0, 80 - priorityEdges.length)) {
+          priorityEdges.push(e);
+        }
+      }
+      detailSourceEdges = priorityEdges.slice(0, 220);
+
+      // Batch remaining structural topology into one GPU LineSegments draw call (up to 6,000 edges)
+      const bgSample = bgEdges.slice(0, 6000);
+      const arr = new Float32Array(bgSample.length * 6);
+      let cursor = 0;
+      for (const e of bgSample) {
+        const p1 = posMap.get(e.source_node_id);
+        const p2 = posMap.get(e.target_node_id);
+        if (!p1 || !p2) continue;
+        arr[cursor++] = p1[0];
+        arr[cursor++] = 0.65;
+        arr[cursor++] = p1[2];
+        arr[cursor++] = p2[0];
+        arr[cursor++] = 0.65;
+        arr[cursor++] = p2[2];
+      }
+      bgPositions = arr.subarray(0, cursor);
+    }
+
+    const detailed = detailSourceEdges
       .map((edge, idx) => {
         const p1 = posMap.get(edge.source_node_id);
         const p2 = posMap.get(edge.target_node_id);
@@ -113,7 +168,7 @@ export const DependencyLines3D: React.FC<DependencyLines3DProps> = ({
           .add(new THREE.Vector3(0, Math.min(5.2, 1.4 + dist * 0.14), 0));
 
         const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-        const points = curve.getPoints(24).map((v) => [v.x, v.y, v.z] as [number, number, number]);
+        const points = curve.getPoints(20).map((v) => [v.x, v.y, v.z] as [number, number, number]);
 
         const causalHop = activeEdgeHops.get(
           `${edge.source_node_id}->${edge.target_node_id}`,
@@ -153,10 +208,24 @@ export const DependencyLines3D: React.FC<DependencyLines3DProps> = ({
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    return { renderedEdges: detailed, backgroundLinePositions: bgPositions };
   }, [edges, visibleNodeIds, posMap, activeEdgeHops, activeCascadeHop, selectedNodeId]);
 
   return (
     <group>
+      {backgroundLinePositions && backgroundLinePositions.length > 0 && (
+        <lineSegments>
+          <bufferGeometry>
+            <bufferAttribute
+              attach="attributes-position"
+              args={[backgroundLinePositions, 3]}
+              count={backgroundLinePositions.length / 3}
+            />
+          </bufferGeometry>
+          <lineBasicMaterial color="#64748b" transparent opacity={0.18} />
+        </lineSegments>
+      )}
       {renderedEdges.map((item) => (
         <group key={item.edge.edge_id}>
           <Line

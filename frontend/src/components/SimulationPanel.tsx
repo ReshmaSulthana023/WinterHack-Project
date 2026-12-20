@@ -61,11 +61,11 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
       <div className="card">
         <div className="card-header">
           <div className="card-title">
-            <SlidersHorizontal size={14} color="#38bdf8" />
+            <SlidersHorizontal size={14} color="#fbbf24" />
             Winter Hazard Inputs
           </div>
           {liveWeatherMeta && (
-            <span className="badge bg-sky-500/15 text-sky-300 border border-sky-400/35">
+            <span className="badge bg-[#262b32] text-[#fbbf24] border border-[#586370]">
               {liveWeatherMeta.source === 'open-meteo-live' ? 'LIVE METEO' : 'OFFLINE CLIMATE'}
             </span>
           )}
@@ -80,21 +80,21 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
               alignItems: 'center',
               marginBottom: 8,
               padding: 6,
-              borderRadius: 7,
-              background: 'rgba(15, 23, 42, 0.72)',
-              border: '1px solid rgba(56, 189, 248, 0.2)',
+              borderRadius: 6,
+              background: '#262b32',
+              border: '1px solid #434b56',
             }}
           >
-            <CloudSnow size={14} color="#38bdf8" className="shrink-0" />
+            <CloudSnow size={14} color="#fbbf24" className="shrink-0" />
             <select
               value={selectedWeatherCity}
               onChange={(e) => onChangeWeatherCity(e.target.value)}
               aria-label="Select live weather city"
               style={{
                 flex: 1,
-                background: '#0f172a',
-                color: '#e2e8f0',
-                border: '1px solid #334155',
+                background: '#21252b',
+                color: '#eceff4',
+                border: '1px solid #4c5563',
                 borderRadius: 5,
                 padding: '3px 6px',
                 fontSize: 11,
@@ -152,7 +152,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
             </span>
             <select value={hazard.duration_hours}
               onChange={(e) => onChangeHazard({ ...hazard, duration_hours: Number(e.target.value), preset_id: null })}
-              style={{ width: '100%', background: '#0f172a', color: '#e2e8f0', border: '1px solid #334155', borderRadius: 6, padding: 5 }}>
+              style={{ width: '100%', background: '#21252b', color: '#eceff4', border: '1px solid #4c5563', borderRadius: 6, padding: 5 }}>
               {[1, 3, 6, 12, 24].map((h) => <option key={h} value={h}>{h} hours</option>)}
             </select>
           </label>
@@ -167,7 +167,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
             width: '100%',
             background: 'none',
             border: 'none',
-            color: '#f1f5f9',
+            color: '#eceff4',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -178,7 +178,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
           }}
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <SlidersHorizontal size={14} color="#38bdf8" />
+            <SlidersHorizontal size={14} color="#fbbf24" />
             Model Assumptions ({assumptions.outage_duration_hours}h outage •{' '}
             {Math.round(assumptions.failure_severity * 100)}% severity)
           </span>
@@ -310,11 +310,11 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
       {!simulation ? (
         <div className="card">
           <div className="card-title">
-            <TrendingUp size={14} color="#38bdf8" />
+            <TrendingUp size={14} color="#fbbf24" />
             Ready to Simulate
           </div>
-          <p style={{ fontSize: 12, color: '#94a3b8', margin: '6px 0 0' }}>
-            Use <strong>1. Scenario A (Substation A)</strong> above or select any node and
+          <p style={{ fontSize: 12, color: '#9aa5b1', margin: '6px 0 0' }}>
+            Use <strong>Scenario Presets</strong> on the left or select any facility node and
             click <strong>Simulate Failure</strong> to trace cascading service impacts,
             transparent risk scores, and recovery priority rankings.
           </p>
@@ -325,8 +325,8 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
             <div
               className="card"
               style={{
-                borderColor: 'rgba(16, 185, 129, 0.45)',
-                background: 'linear-gradient(155deg, rgba(6, 78, 59, 0.38), rgba(15, 23, 42, 0.88))',
+                borderColor: '#059669',
+                background: '#1f3b31',
               }}
             >
               <div className="card-header">
@@ -344,13 +344,13 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 6 }}>
                 <div className="kpi-box">
-                  <div className="kpi-val" style={{ color: '#34d399', fontSize: 15 }}>
+                  <div className="kpi-val" style={{ color: '#6ee7b7', fontSize: 15 }}>
                     {formatPopulation(simulation.mitigation_summary.residents_protected)}
                   </div>
                   <div className="kpi-lbl">Residents Protected</div>
                 </div>
                 <div className="kpi-box">
-                  <div className="kpi-val" style={{ color: '#38bdf8', fontSize: 15 }}>
+                  <div className="kpi-val" style={{ color: '#fbbf24', fontSize: 15 }}>
                     -{simulation.mitigation_summary.risk_reduction_pct.toFixed(1)}%
                   </div>
                   <div className="kpi-lbl">
@@ -366,7 +366,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                 </div>
               )}
               {simulation.mitigation_summary.improved_roads.length > 0 && (
-                <div style={{ fontSize: 10.5, color: '#bae6fd' }}>
+                <div style={{ fontSize: 10.5, color: '#fde68a' }}>
                   <strong>Cleared Routes:</strong>{' '}
                   {simulation.mitigation_summary.improved_roads.join(' • ')}
                 </div>
@@ -383,13 +383,13 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
               <div className="kpi-lbl">Failed</div>
             </div>
             <div className="kpi-box">
-              <div className="kpi-val" style={{ color: '#fb923c' }}>
+              <div className="kpi-val" style={{ color: '#fdba74' }}>
                 {simulation.summary.affected_count}
               </div>
               <div className="kpi-lbl">Affected</div>
             </div>
             <div className="kpi-box">
-              <div className="kpi-val" style={{ color: '#34d399' }}>
+              <div className="kpi-val" style={{ color: '#6ee7b7' }}>
                 {simulation.summary.unaffected_count}
               </div>
               <div className="kpi-lbl">Unaffected</div>
@@ -441,19 +441,19 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                           gap: 8,
                           fontSize: 11,
                           padding: '5px 0',
-                          borderTop: '1px solid #1e293b',
+                          borderTop: '1px solid #434b56',
                         }}
                       >
                         <div>
-                          <div>{road.name}</div>
+                          <div style={{ color: '#eceff4', fontWeight: 600 }}>{road.name}</div>
                           <strong
                             style={{
                               color:
                                 road.state === 'Severely Reduced'
-                                  ? '#f87171'
+                                  ? '#fca5a5'
                                   : road.state === 'Reduced'
-                                    ? '#facc15'
-                                    : '#34d399',
+                                    ? '#fcd34d'
+                                    : '#6ee7b7',
                             }}
                           >
                             {road.state} • {road.passability}/100
@@ -477,11 +477,12 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                       </div>
                     );
                   })}
-                  <div style={{ color: '#64748b', fontSize: 10, marginTop: 5 }}>Graph-based scenario estimate, not live road status or travel ETA.</div>
+                  <div style={{ color: '#9aa5b1', fontSize: 10, marginTop: 5 }}>Graph-based scenario estimate, not live road status or travel ETA.</div>
                 </div>
               )}
               {simulation.impacted_nodes
                 .filter((item) => item.risk_band !== 'unaffected')
+                .slice(0, 80)
                 .map((item) => {
                   const catMeta = CATEGORY_META[item.category];
                   return (
@@ -502,7 +503,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                         <RiskBandBadge band={item.risk_band} score={item.risk_score} />
                       </div>
 
-                      <p style={{ fontSize: 11.5, color: '#cbd5e1', margin: '6px 0' }}>
+                      <p style={{ fontSize: 11.5, color: '#cbd2d9', margin: '6px 0' }}>
                         {item.explanation}
                       </p>
 
@@ -511,14 +512,15 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                         <div
                           style={{
                             fontSize: 10.5,
-                            color: '#94a3b8',
-                            background: 'rgba(15,23,42,0.75)',
+                            color: '#cbd2d9',
+                            background: '#262b32',
+                            border: '1px solid #434b56',
                             padding: '5px 7px',
                             borderRadius: 6,
                             marginBottom: 7,
                           }}
                         >
-                          <strong style={{ color: '#cbd5e1' }}>Causal Path: </strong>
+                          <strong style={{ color: '#eceff4' }}>Causal Path: </strong>
                           {item.dependency_paths[0].path_node_names.join(' → ')} (
                           {item.dependency_paths[0].edge_statuses.join(', ')})
                         </div>
@@ -527,7 +529,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                       {/* 4-Factor Breakdown Bars (FR-06) */}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 10 }}>
                         <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9aa5b1' }}>
                             <span>Dep. Impact</span>
                             <span>{item.contributing_factors.dependency_impact}</span>
                           </div>
@@ -536,13 +538,13 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                               className="factor-bar-fill"
                               style={{
                                 width: `${item.contributing_factors.dependency_impact}%`,
-                                background: '#f97316',
+                                background: '#f59e0b',
                               }}
                             />
                           </div>
                         </div>
                         <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9aa5b1' }}>
                             <span>Criticality</span>
                             <span>{item.contributing_factors.service_criticality}</span>
                           </div>
@@ -551,13 +553,13 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                               className="factor-bar-fill"
                               style={{
                                 width: `${item.contributing_factors.service_criticality}%`,
-                                background: '#38bdf8',
+                                background: '#60a5fa',
                               }}
                             />
                           </div>
                         </div>
                         <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9aa5b1' }}>
                             <span>Lack of Backup</span>
                             <span>{item.contributing_factors.lack_of_backup}</span>
                           </div>
@@ -572,7 +574,7 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                           </div>
                         </div>
                         <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#9aa5b1' }}>
                             <span>Exposure</span>
                             <span>{item.contributing_factors.exposure}</span>
                           </div>
@@ -595,11 +597,11 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
 
           {subView === 'recovery' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 11, color: '#94a3b8' }}>
+              <div style={{ fontSize: 11, color: '#9aa5b1' }}>
                 Recovery candidates ranked by Service Criticality (40%), Downstream Support Reach (40%),
                 and Lack of Alternatives (20%) + root-failure anchor boost.
               </div>
-              {simulation.recovery_priorities.map((rec) => (
+              {simulation.recovery_priorities.slice(0, 80).map((rec) => (
                 <div
                   key={rec.node_id}
                   className="card"
@@ -611,23 +613,23 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
                       <span
                         className="badge"
                         style={{
-                          background: rec.rank <= 2 ? 'rgba(56, 189, 248, 0.22)' : 'rgba(148,163,184,0.14)',
-                          color: rec.rank <= 2 ? '#7dd3fc' : '#cbd5e1',
-                          border: '1px solid rgba(56,189,248,0.4)',
+                          background: rec.rank <= 2 ? '#362d1b' : '#262b32',
+                          color: rec.rank <= 2 ? '#fbbf24' : '#cbd2d9',
+                          border: rec.rank <= 2 ? '1px solid #926114' : '1px solid #4c5563',
                         }}
                       >
                         #{rec.rank}
                       </span>
-                      <strong style={{ fontSize: 12.5 }}>{rec.name}</strong>
+                      <strong style={{ fontSize: 12.5, color: '#eceff4' }}>{rec.name}</strong>
                     </div>
-                    <span className="mono" style={{ fontSize: 12, fontWeight: 800, color: '#38bdf8' }}>
+                    <span className="mono" style={{ fontSize: 12, fontWeight: 800, color: '#fbbf24' }}>
                       {rec.priority_score.toFixed(1)} pts
                     </span>
                   </div>
-                  <p style={{ fontSize: 11.5, color: '#cbd5e1', margin: '5px 0' }}>
+                  <p style={{ fontSize: 11.5, color: '#cbd2d9', margin: '5px 0' }}>
                     {rec.reason}
                   </p>
-                  <div style={{ fontSize: 10.5, color: '#94a3b8', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 10.5, color: '#9aa5b1', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     <span>Crit: {rec.criticality_component}</span>
                     <span>Downstream: {rec.downstream_count} nodes ({rec.downstream_support_component})</span>
                     <span>No-Alt: {rec.no_alternative_component}</span>

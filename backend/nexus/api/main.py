@@ -23,6 +23,8 @@ from nexus.models import (
     CopilotRequest,
     CopilotResponse,
     LiveWeatherResponse,
+    LoginRequest,
+    LoginResponse,
     NetworkResponse,
     NodeDetailResponse,
     SAFETY_DISCLAIMER,
@@ -88,10 +90,28 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
             "edge_count": len(c.repo.list_edges()),
         }
 
+    @app.post("/api/auth/login", response_model=LoginResponse)
+    def login(
+        payload: LoginRequest, c: AppContainer = Depends(get_container)
+    ) -> LoginResponse:
+        email = payload.email.strip().lower()
+        if "@" not in email or "." not in email.split("@")[-1]:
+            raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+        local_part = email.split("@")[0].replace(".", " ").replace("_", " ").strip()
+        display_name = " ".join(w.capitalize() for w in local_part.split()) or "Grid Engineer"
+        return LoginResponse(
+            authenticated=True,
+            email=email,
+            display_name=display_name,
+            role="Grid Resilience Operator",
+            admin_api_key=c.settings.admin_api_key,
+            message="Authenticated to NEXUS WinterGuard prototype workspace.",
+        )
+
     @app.get("/api/network", response_model=NetworkResponse)
     def get_network(c: AppContainer = Depends(get_container)) -> NetworkResponse:
         return NetworkResponse(
-            network_name="Northstar City — Synthetic Winter Digital Twin",
+            network_name=c.repo.get_workspace_name(),
             nodes=c.repo.list_nodes(),
             edges=c.repo.list_edges(),
             population_areas=c.repo.list_population_areas(),
@@ -200,7 +220,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     def reset_network(c: AppContainer = Depends(get_container)) -> NetworkResponse:
         updated_at = c.repo.reset_to_baseline()
         return NetworkResponse(
-            network_name="Northstar City — Synthetic Winter Digital Twin",
+            network_name=c.repo.get_workspace_name(),
             nodes=c.repo.list_nodes(),
             edges=c.repo.list_edges(),
             population_areas=c.repo.list_population_areas(),
@@ -276,9 +296,9 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
         content_bytes = await file.read()
         if not content_bytes:
             raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-        if len(content_bytes) > 5 * 1024 * 1024:
+        if len(content_bytes) > 25 * 1024 * 1024:
             raise HTTPException(
-                status_code=413, detail="Uploaded file exceeds 5 MB MVP limit."
+                status_code=413, detail="Uploaded file exceeds 25 MB limit."
             )
         run, quarantined, warnings = c.pipeline.ingest_manual_upload(
             filename=filename,
@@ -290,6 +310,62 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
             "quarantined": [q.model_dump() for q in quarantined],
             "warnings": warnings,
         }
+
+    @app.post("/api/workspace/load-dataset")
+    async def load_workspace_dataset(
+        file: UploadFile = File(...),
+        workspace_name: Optional[str] = Query(default=None),
+        replace_existing: bool = Query(default=True),
+        auto_connect: bool = Query(default=True),
+        c: AppContainer = Depends(get_container),
+    ) -> dict[str, Any]:
+        filename = file.filename or "grid_dataset.csv"
+        content_bytes = await file.read()
+        if not content_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        if len(content_bytes) > 25 * 1024 * 1024:
+            raise HTTPException(
+                status_code=413, detail="Uploaded file exceeds 25 MB limit."
+            )
+        try:
+            run, quarantined, warnings, summary = c.pipeline.load_workspace_dataset(
+                filename=filename,
+                content_bytes=content_bytes,
+                workspace_name=workspace_name,
+                replace_existing=replace_existing,
+                auto_connect=auto_connect,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        return {
+            "run": run.model_dump(),
+            "quarantined": [q.model_dump() for q in quarantined],
+            "warnings": warnings,
+            "summary": summary.model_dump(),
+            "network": NetworkResponse(
+                network_name=c.repo.get_workspace_name(),
+                nodes=c.repo.list_nodes(),
+                edges=c.repo.list_edges(),
+                population_areas=c.repo.list_population_areas(),
+                last_updated_at=c.repo.get_last_updated(),
+            ).model_dump(),
+        }
+
+    @app.get("/api/workspace/sample-electrical-csv", response_class=PlainTextResponse)
+    def download_electrical_sample_csv() -> str:
+        return (
+            "source_id,name,category,latitude,longitude,criticality,backup_availability,backup_duration_hours,service_reach,data_classification,source_name,licence\n"
+            "GRID-220-01,North 220kV Bulk Transmission Feeder,electricity,44.9960,-93.2900,97,partial,8,210000,real_source_fact,Regional Grid SCADA Export,CC-BY-4.0\n"
+            "SUB-66-A,Central 66/11kV Distribution Substation,electricity,44.9820,-93.2850,94,none,0,135000,real_source_fact,Regional Grid SCADA Export,CC-BY-4.0\n"
+            "SUB-66-B,South Industrial 66/11kV Substation,electricity,44.9610,-93.2740,86,partial,4,88000,real_source_fact,Regional Grid SCADA Export,CC-BY-4.0\n"
+            "MGRID-01,East Campus Battery Microgrid,electricity,44.9860,-93.2420,68,full,16,36000,real_source_fact,Regional Grid SCADA Export,CC-BY-4.0\n"
+            "HLTH-01,Metro General Hospital,healthcare,44.9880,-93.2360,98,partial,12,165000,real_source_fact,State Health Facility Registry,CC-BY-4.0\n"
+            "HLTH-02,Riverside Dialysis Clinic,healthcare,44.9680,-93.2380,82,none,0,48000,real_source_fact,State Health Facility Registry,CC-BY-4.0\n"
+            "WAT-01,Main Water Pumping Station,water,44.9840,-93.2620,91,partial,6,155000,real_source_fact,Municipal Water Authority,CC-BY-4.0\n"
+            "TEL-01,5G Emergency Dispatch Tower,telecom,44.9760,-93.2540,88,none,0,120000,real_source_fact,Public Telecom Registry,CC-BY-4.0\n"
+            "TRN-01,Downtown Rail & EV Transit Hub,transport,44.9720,-93.2960,83,partial,2,110000,real_source_fact,Metro Transit Open Data,CC-BY-4.0\n"
+        )
 
     @app.get("/api/admin/sample-csv", response_class=PlainTextResponse)
     def download_sample_csv() -> str:
