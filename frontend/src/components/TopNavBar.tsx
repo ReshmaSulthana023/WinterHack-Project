@@ -12,6 +12,7 @@ import {
   Search,
   Settings,
   Upload,
+  UserRound,
   Zap,
 } from 'lucide-react';
 import type { InfrastructureNode } from '../types/nexus';
@@ -36,6 +37,7 @@ interface TopNavBarProps {
   onOpenSettings: () => void;
   onOpenUploadDataset: () => void;
   onOpenIntro: () => void;
+  onOpenProfile: () => void;
   onSignOut: () => void;
 }
 
@@ -59,6 +61,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onOpenSettings,
   onOpenUploadDataset,
   onOpenIntro,
+  onOpenProfile,
   onSignOut,
 }) => {
   const [query, setQuery] = useState('');
@@ -80,7 +83,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   return (
     <header className="bg-[#1b1f24] border-b border-[#3a414a] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0 z-30 shadow-sm">
       {/* Brand Logo */}
-      <div className="flex items-center gap-2.5">
+      <button
+        type="button"
+        onClick={onOpenIntro}
+        aria-label="NEXUS home"
+        className="flex items-center gap-2.5 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fbbf24]"
+      >
         <div className="w-8 h-8 rounded-md bg-[#b45309] border border-[#f59e0b]/40 flex items-center justify-center">
           <Activity size={17} className="text-[#eceff4]" />
         </div>
@@ -95,7 +103,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             {networkName || 'Municipal Winter Resilience Operations'}
           </div>
         </div>
-      </div>
+      </button>
 
       {/* Primary Navigation */}
       <nav className="flex items-center gap-1 flex-wrap" aria-label="Primary sections">
@@ -221,11 +229,23 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         <button
           type="button"
           className="btn btn-sm"
+          onClick={onOpenProfile}
+          title="Open your profile"
+          aria-label="Open profile"
+        >
+          <UserRound size={13} />
+          Profile
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-danger btn-sm"
           onClick={onSignOut}
           title="Sign Out"
           aria-label="Sign out"
         >
           <LogOut size={13} />
+          Sign Out
         </button>
       </div>
     </header>

@@ -11,6 +11,7 @@ import { IntroPage } from './components/IntroPage';
 import { LeftControlPanel } from './components/LeftControlPanel';
 import { LoginPage } from './components/LoginPage';
 import { NodeDetailPanel } from './components/NodeDetailPanel';
+import { ProfilePage } from './components/ProfilePage';
 import { RiskAnalysisDashboard } from './components/RiskAnalysisDashboard';
 import { SafetyBanner } from './components/SafetyBanner';
 import { SettingsModal } from './components/SettingsModal';
@@ -36,7 +37,7 @@ import type {
   WorkspaceLoadResponse,
 } from './types/nexus';
 
-type AppStage = 'login' | 'intro' | 'upload' | 'workspace';
+type AppStage = 'home' | 'login' | 'profile' | 'upload' | 'workspace';
 
 const AUTH_STORAGE_KEY = 'nexus_auth_session';
 
@@ -82,7 +83,7 @@ export function App() {
     loadSavedSession(),
   );
   const [appStage, setAppStage] = useState<AppStage>(() =>
-    loadSavedSession() ? 'intro' : 'login',
+    loadSavedSession() ? 'workspace' : 'home',
   );
   const [activeSection, setActiveSection] = useState<NavSection>('city3d');
   const [selectedCity, setSelectedCity] = useState('metro-district');
@@ -483,7 +484,19 @@ export function App() {
       // ignore storage errors
     }
     setAuthSession(session);
-    setAppStage('intro');
+    setSelectedCity('metro-district');
+    setActiveSection('city3d');
+    setAppStage('workspace');
+  };
+
+  const handleCreateAccountSuccess = (session: AuthSession) => {
+    try {
+      window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+    } catch {
+      // ignore storage errors
+    }
+    setAuthSession(session);
+    setAppStage('profile');
   };
 
   const handleSignOut = () => {
@@ -493,7 +506,7 @@ export function App() {
       // ignore
     }
     setAuthSession(null);
-    setAppStage('login');
+    setAppStage('home');
   };
 
   const handleWorkspaceDatasetLoaded = (res: WorkspaceLoadResponse) => {
@@ -527,16 +540,35 @@ export function App() {
     setAppStage('workspace');
   };
 
-  if (!authSession || appStage === 'login') {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  if (!authSession && appStage === 'login') {
+    return (
+      <LoginPage
+        onLoginSuccess={handleLoginSuccess}
+        onCreateAccountSuccess={handleCreateAccountSuccess}
+        onBackToHome={() => setAppStage('home')}
+      />
+    );
   }
 
-  if (appStage === 'intro') {
+  if (authSession && appStage === 'profile') {
+    return (
+      <ProfilePage
+        session={authSession}
+        onGoHome={() => setAppStage('home')}
+        onGoWorkspace={() => setAppStage('workspace')}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
+  if (appStage === 'home' || !authSession) {
     return (
       <IntroPage
         session={authSession}
+        onSignIn={() => setAppStage('login')}
         onStartUpload={() => setAppStage('upload')}
         onSkipToDemo={() => void handleLaunchBuiltInDemo()}
+        onOpenProfile={() => setAppStage('profile')}
         onSignOut={handleSignOut}
       />
     );
@@ -546,9 +578,10 @@ export function App() {
     return (
       <DatasetOnboardingPage
         session={authSession}
-        onBackToIntro={() => setAppStage('intro')}
+        onBackToIntro={() => setAppStage('home')}
         onDatasetLoaded={handleWorkspaceDatasetLoaded}
         onUseBuiltInDemo={handleLaunchBuiltInDemo}
+        onOpenProfile={() => setAppStage('profile')}
         onSignOut={handleSignOut}
       />
     );
@@ -578,7 +611,8 @@ export function App() {
         onSelectAndFocusNode={handleSelectAndFocusIn3D}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenUploadDataset={() => setAppStage('upload')}
-        onOpenIntro={() => setAppStage('intro')}
+        onOpenIntro={() => setAppStage('home')}
+        onOpenProfile={() => setAppStage('profile')}
         onSignOut={handleSignOut}
       />
 

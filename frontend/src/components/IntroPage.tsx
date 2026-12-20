@@ -10,33 +10,44 @@ import {
   GitCompare,
   HeartPulse,
   Layers,
+  LogIn,
   LogOut,
   ShieldAlert,
   ShieldCheck,
   Terminal,
   Upload,
+  UserRound,
   Zap,
 } from 'lucide-react';
 import type { AuthSession } from '../types/nexus';
 
 interface IntroPageProps {
-  session: AuthSession;
+  session: AuthSession | null;
+  onSignIn: () => void;
   onStartUpload: () => void;
   onSkipToDemo: () => void;
+  onOpenProfile: () => void;
   onSignOut: () => void;
 }
 
 export const IntroPage: React.FC<IntroPageProps> = ({
   session,
+  onSignIn,
   onStartUpload,
   onSkipToDemo,
+  onOpenProfile,
   onSignOut,
 }) => {
   return (
     <div className="min-h-screen bg-[#252a30] text-[#eceff4] flex flex-col">
       {/* Control Room Header */}
       <header className="sticky top-0 z-30 bg-[#1b1f24] border-b border-[#3a414a] px-6 py-3 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="NEXUS home"
+          className="flex items-center gap-2.5 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fbbf24]"
+        >
           <div className="w-8 h-8 rounded-md bg-[#b45309] border border-[#f59e0b]/40 flex items-center justify-center">
             <Activity size={17} className="text-[#eceff4]" />
           </div>
@@ -51,16 +62,29 @@ export const IntroPage: React.FC<IntroPageProps> = ({
               Cross-Sector Winter Infrastructure Resilience &amp; Contingency Platform
             </div>
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-3 text-xs">
-          <span className="text-[#9aa5b1] hidden sm:inline">
-            Operator: <strong className="text-[#eceff4]">{session.email}</strong>
-          </span>
-          <button type="button" className="btn btn-sm" onClick={onSignOut}>
-            <LogOut size={12} />
-            Sign Out
-          </button>
+          {session ? (
+            <>
+              <span className="text-[#9aa5b1] hidden sm:inline">
+                Operator: <strong className="text-[#eceff4]">{session.email}</strong>
+              </span>
+              <button type="button" className="btn btn-sm" onClick={onOpenProfile}>
+                <UserRound size={13} />
+                Profile
+              </button>
+              <button type="button" className="btn btn-danger btn-sm" onClick={onSignOut}>
+                <LogOut size={12} />
+                Sign Out
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
+              <LogIn size={13} />
+              Sign In
+            </button>
+          )}
         </div>
       </header>
 
@@ -91,23 +115,37 @@ export const IntroPage: React.FC<IntroPageProps> = ({
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={onStartUpload}
-                  className="btn btn-primary px-4 py-2 text-xs sm:text-sm"
-                >
-                  <Upload size={14} />
-                  Start — Upload Grid Dataset
-                  <ArrowRight size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={onSkipToDemo}
-                  className="btn px-4 py-2 text-xs sm:text-sm"
-                >
-                  <Box size={14} className="text-[#fbbf24]" />
-                  Open Reference City (Northstar)
-                </button>
+                {session ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onStartUpload}
+                      className="btn btn-primary px-4 py-2 text-xs sm:text-sm"
+                    >
+                      <Upload size={14} />
+                      Start — Upload Grid Dataset
+                      <ArrowRight size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onSkipToDemo}
+                      className="btn px-4 py-2 text-xs sm:text-sm"
+                    >
+                      <Box size={14} className="text-[#fbbf24]" />
+                      Open Reference City (Northstar)
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="btn btn-primary px-4 py-2 text-xs sm:text-sm"
+                  >
+                    <LogIn size={14} />
+                    Sign In to Continue
+                    <ArrowRight size={14} />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -303,15 +341,25 @@ export const IntroPage: React.FC<IntroPageProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5 shrink-0">
-            <button type="button" onClick={onStartUpload} className="btn btn-primary">
-              <FileSpreadsheet size={14} />
-              Upload Grid Dataset
-              <ArrowRight size={14} />
-            </button>
-            <button type="button" onClick={onSkipToDemo} className="btn">
-              <Box size={14} className="text-[#fbbf24]" />
-              Open Reference City
-            </button>
+            {session ? (
+              <>
+                <button type="button" onClick={onStartUpload} className="btn btn-primary">
+                  <FileSpreadsheet size={14} />
+                  Upload Grid Dataset
+                  <ArrowRight size={14} />
+                </button>
+                <button type="button" onClick={onSkipToDemo} className="btn">
+                  <Box size={14} className="text-[#fbbf24]" />
+                  Open Reference City
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={onSignIn} className="btn btn-primary">
+                <LogIn size={14} />
+                Sign In to Continue
+                <ArrowRight size={14} />
+              </button>
+            )}
           </div>
         </section>
       </main>

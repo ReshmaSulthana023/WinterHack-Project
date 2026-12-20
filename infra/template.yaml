@@ -67,6 +67,11 @@ Resources:
       RetentionInDays: 30
 
   # 4. API Gateway + Lambda running FastAPI via Mangum
+  NexusHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+
   NexusApiFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -89,6 +94,7 @@ Resources:
         HttpApiProxy:
           Type: HttpApi
           Properties:
+            ApiId: !Ref NexusHttpApi
             Path: /{proxy+}
             Method: ANY
 
@@ -164,7 +170,7 @@ Resources:
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
 
-  # 8. Frontend Static Hosting Bucket (S3 + CloudFront)
+  # 8. Private frontend bucket served through CloudFront
   NexusFrontendBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -179,13 +185,91 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
 
+  NexusFrontendOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "nexus-frontend-${EnvironmentName}"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  NexusCloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "NEXUS WinterGuard ${EnvironmentName}"
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: FrontendS3Origin
+            DomainName: !GetAtt NexusFrontendBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt NexusFrontendOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: ApiGatewayOrigin
+            DomainName: !Sub "${NexusHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+            CustomOriginConfig:
+              HTTPSPort: 443
+              OriginProtocolPolicy: https-only
+        DefaultCacheBehavior:
+          TargetOriginId: FrontendS3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD]
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+          Compress: true
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: ApiGatewayOrigin
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            CachedMethods: [GET, HEAD, OPTIONS]
+            ForwardedValues:
+              QueryString: true
+              Headers: [Accept, Content-Type, X-Admin-Key]
+              Cookies:
+                Forward: all
+            MinTTL: 0
+            DefaultTTL: 0
+            MaxTTL: 0
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+  NexusFrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref NexusFrontendBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontReadOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${NexusFrontendBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${NexusCloudFrontDistribution}"
+
 Outputs:
   ApiEndpoint:
     Description: API Gateway HTTP API endpoint URL
-    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+    Value: !Sub "https://${NexusHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
   DataLakeBucketName:
     Description: Encrypted S3 raw/processed/curated data lake bucket
     Value: !Ref NexusDataLakeBucket
   FrontendBucketName:
-    Description: S3 bucket for built React frontend assets (pair with CloudFront or Amplify Hosting)
+    Description: Private S3 bucket for frontend assets
     Value: !Ref NexusFrontendBucket
+  FrontendUrl:
+    Description: CloudFront URL for the hosted frontend and proxied API
+    Value: !Sub "https://${NexusCloudFrontDistribution.DomainName}"
+  CloudFrontDistributionId:
+    Description: Distribution ID to use when invalidating the frontend cache
+    Value: !Ref NexusCloudFrontDistribution

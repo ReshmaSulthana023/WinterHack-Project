@@ -11,6 +11,7 @@ import {
   GitBranch,
   LogOut,
   Upload,
+  UserRound,
   Zap,
 } from 'lucide-react';
 import { nexusApi } from '../api/client';
@@ -21,6 +22,7 @@ interface DatasetOnboardingPageProps {
   onBackToIntro: () => void;
   onDatasetLoaded: (res: WorkspaceLoadResponse) => void;
   onUseBuiltInDemo: () => Promise<void>;
+  onOpenProfile: () => void;
   onSignOut: () => void;
 }
 
@@ -29,6 +31,7 @@ export const DatasetOnboardingPage: React.FC<DatasetOnboardingPageProps> = ({
   onBackToIntro,
   onDatasetLoaded,
   onUseBuiltInDemo,
+  onOpenProfile,
   onSignOut,
 }) => {
   const [workspaceName, setWorkspaceName] = useState('');
@@ -94,19 +97,28 @@ export const DatasetOnboardingPage: React.FC<DatasetOnboardingPageProps> = ({
             <ArrowLeft size={12} />
             Overview
           </button>
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToIntro}
+            aria-label="NEXUS home"
+            className="flex items-center gap-2 text-left rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#fbbf24]"
+          >
             <div className="w-7 h-7 rounded-md bg-[#b45309] border border-[#f59e0b]/40 flex items-center justify-center">
               <Activity size={15} className="text-[#eceff4]" />
             </div>
             <span className="text-sm font-bold tracking-wide text-[#eceff4]">
               NEXUS <span className="text-[#fbbf24]">Dataset Onboarding</span>
             </span>
-          </div>
+          </button>
         </div>
 
         <div className="flex items-center gap-3 text-xs">
           <span className="text-[#9aa5b1] hidden sm:inline">{session.email}</span>
-          <button type="button" className="btn btn-sm" onClick={onSignOut}>
+          <button type="button" className="btn btn-sm" onClick={onOpenProfile}>
+            <UserRound size={13} />
+            Profile
+          </button>
+          <button type="button" className="btn btn-danger btn-sm" onClick={onSignOut}>
             <LogOut size={12} />
             Sign Out
           </button>
