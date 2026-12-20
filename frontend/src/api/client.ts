@@ -15,8 +15,14 @@ import type {
 } from '../types/nexus';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
+const IS_STATIC_PREVIEW = import.meta.env.VITE_STATIC_PREVIEW === 'true';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  if (IS_STATIC_PREVIEW) {
+    throw new Error(
+      'This GitHub Pages preview hosts the frontend only. Sign-in and simulation require a separately deployed backend.',
+    );
+  }
   const res = await fetch(`${API_BASE}${url}`, init);
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;

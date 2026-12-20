@@ -42,6 +42,15 @@ cd backend
 python -m pytest -v
 ```
 
+## GitHub Pages Preview
+
+Pushing to `main` builds and publishes the frontend using GitHub Actions. In the repository,
+open **Settings → Pages** and set the build and deployment source to **GitHub Actions**.
+The workflow publishes the frontend at `https://<owner>.github.io/WinterHack-Project/`.
+
+GitHub Pages is static hosting only. This preview does not run the FastAPI backend, so sign-in,
+simulation, and data APIs require a separately deployed backend.
+
 ## 3-Minute Demonstration Walkthrough
 1. **Explore Map (0–30s):** Inspect the 17 interconnected nodes across Electricity, Water, Telecom, Healthcare, and Transport. Toggle **Topology View** vs **Geo Coordinates**, and notice solid (`verified`) vs dashed (`modeled`) vs dotted (`synthetic`) links.
 2. **Scenario A (30–100s):** Click **1. Scenario A (Substation A)** in the top bar (or select Substation A and click **Simulate Failure**). Observe downstream ripple effects: `Mobile Tower B` (no backup) scores higher risk than `City General Hospital` (partial 12h backup + Solar Microgrid tie).
